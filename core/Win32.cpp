@@ -61,6 +61,12 @@ void Win32::OpenUrl( const std::string & _url )
 }
 
 
+void Win32::ShowError( const std::string & _message )
+{
+    ::MessageBoxW( nullptr, std::wstring{ _message.begin(), _message.end() }.c_str(), L"Starship", MB_OK | MB_ICONERROR | MB_SETFOREGROUND );
+}
+
+
 void Win32::SetProcessRealtimePriority()
 {
     ::SetPriorityClass( ::GetCurrentProcess(), REALTIME_PRIORITY_CLASS );

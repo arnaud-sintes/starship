@@ -1,6 +1,6 @@
 #pragma once
 
-#include "NanoVGRenderer.h"
+#include "core/Maths.h"
 
 
 // --------------
@@ -21,5 +21,4 @@ struct Laser
 
     void Refresh(); // recompute the collision segment, call after any position change
     void Update();
-    void Draw( const NanoVGRenderer::Frame & _frame, const Vector & _translation ) const;
 };

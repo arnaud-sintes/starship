@@ -4,7 +4,7 @@
 namespace
 {
     constexpr int introSeconds{ 4 };
-    constexpr int clearedSeconds{ 3 };
+    constexpr int clearedSeconds{ 3 }, bossClearedSeconds{ 5 }; // a boss takes its time to fall apart, see World::Wreck
 
     using eObjective = MissionDef::eObjective;
     using eType = Enemy::eType;
@@ -123,7 +123,7 @@ StageDirector::eEvent StageDirector::Update()
             break;
         }
         case ePhase::cleared:
-            if( ++m_phaseTicks >= m_frameRate * clearedSeconds ) {
+            if( ++m_phaseTicks >= m_frameRate * ( IsBoss() ? bossClearedSeconds : clearedSeconds ) ) {
                 m_progress++;
                 m_phase = m_progress >= TotalMissions() ? ePhase::freePlay : ePhase::intro;
                 m_phaseTicks = 0;
@@ -295,6 +295,6 @@ double StageDirector::ObjectiveRatio() const
 
 double StageDirector::PhaseRatio() const
 {
-    const auto duration{ m_frameRate * ( m_phase == ePhase::intro ? introSeconds : clearedSeconds ) };
+    const auto duration{ m_frameRate * ( m_phase == ePhase::intro ? introSeconds : ( IsBoss() ? bossClearedSeconds : clearedSeconds ) ) };
     return std::clamp( static_cast< double >( m_phaseTicks ) / duration, 0.0, 1.0 );
 }

@@ -35,18 +35,28 @@ StarField::StarField( const Dimension_ui & _dimension )
 }
 
 
-void StarField::Draw( const NanoVGRenderer::Frame & _frame, const Vector & _speed )
+void StarField::Draw( SpriteBatch & _sprites, const Vector & _speed, const double _seconds, const Sky & _sky )
 {
     const double hzSpeedFactor{ 0.1 };
-    const double xOffset{ static_cast< double >( m_dimension.width >> 1 ) - static_cast< double >( m_maxDimension >> 1 ) };
-    const double yOffset{ static_cast< double >( m_dimension.height >> 1 ) - static_cast< double >( m_maxDimension >> 1 ) };
+    const Vector middle{ static_cast< double >( m_maxDimension >> 1 ), static_cast< double >( m_maxDimension >> 1 ) };
     // the sky thickens or thins out progressively, star by star:
     constexpr double densityStep{ 0.002 };
+    const auto travel{ _speed.Distance() * hzSpeedFactor };
+    const auto heading{ travel > 0 ? std::atan2( _speed.v, _speed.u ) : 0.0 };
     m_density += std::clamp( m_targetDensity - m_density, -densityStep, densityStep );
     for( auto & star : m_field ) {
-        // sub-pixel stars don't need antialiasing, which dominates the tessellation cost:
-        if( star.rank < m_density )
-            _frame.FillCircle( { star.x + xOffset, star.y + yOffset }, star.radius, { star.c, star.c, 1 }, star.radius >= 1.5 );
+        const auto place{ _sky.center + ( Vector{ star.x, star.y } - middle ) * _sky.scale };
+        if( star.rank < m_density && ( place - _sky.hidden ).DistanceSquared() > _sky.hiddenRadius * _sky.hiddenRadius ) {
+            // stretched along the motion, the closest stars the most; a few are warm, the big ones twinkle:
+            const auto blur{ travel * star.speed * 0.5 * _sky.scale };
+            const auto size{ ( star.radius * 1.5 + 0.35 ) * _sky.scale };
+            const auto hue{ std::fmod( star.rank * 97, 1.0 ) };
+            const Color_d color{ hue < 0.12 ? Color_d{ 1, 0.72, 0.5 } : ( hue < 0.3 ? Color_d{ 0.95, 0.95, 1 } : Color_d{ 0.55 + 0.35 * star.c, 0.65 + 0.3 * star.c, 1 } ) };
+            const auto twinkle{ star.radius >= 1 ? 1 + 0.25 * std::sin( _seconds * ( 1.5 + hue * 3 ) + star.rank * 600 ) : 1.0 };
+            _sprites.Light( SpriteBatch::eShape::glow, place, { size + blur, size }, heading, color, ( 0.35 + star.c * 1.15 ) * twinkle * _sky.light * size / ( size + blur * 0.6 ) );
+            if( star.radius > 1.8 && hue < 0.75 && blur < 40 ) // the closest ones flare in the lens
+                _sprites.Light( SpriteBatch::eShape::flare, place, Vector{ star.radius * 9, star.radius * 9 } * _sky.scale, 0, color, 0.35 * star.c * twinkle );
+        }
         star.x += ( -star.speed * ( _speed.u * hzSpeedFactor ) );
         star.y += ( -star.speed * ( _speed.v * hzSpeedFactor ) );
         if( _speed.u < 0 && star.x >= m_maxDimension ) { star.x = 0; star.y = m_rndPos( m_rnd ); }

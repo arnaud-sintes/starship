@@ -1,6 +1,6 @@
 #pragma once
 
-#include "NanoVGRenderer.h"
+#include "core/Maths.h"
 
 // --------------
 struct Mine
@@ -18,5 +18,4 @@ struct Mine
     bool alive{ true };
 
     void Update(); // grow animation drives the collision radius
-    void Draw( const NanoVGRenderer::Frame & _frame, const Vector & _translation ) const;
 };

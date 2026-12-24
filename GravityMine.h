@@ -1,13 +1,13 @@
 #pragma once
 
-#include "NanoVGRenderer.h"
+#include "core/Maths.h"
 
 
 // --------------
 // Enemy gravity mine: roams the void and pulls everything nearby - ship, enemies,
 // missiles, even the player's own mines and the dust - toward itself, detonating on
 // contact. Visually distinct from the player's green magnetic mines: a dark core,
-// pulsing red ring, rotating spikes and a faint halo telegraphing the pull field.
+// burning cracks, tumbling spikes and a faint halo telegraphing the pull field.
 struct GravityMine
 {
     Vector position;
@@ -27,5 +27,4 @@ struct GravityMine
 
     void Update(); // pulse/spin animation drives the collision radius
     Vector Attraction( const Vector & _attracted ) const; // pull force on an object at _attracted
-    void Draw( const NanoVGRenderer::Frame & _frame, const Vector & _translation ) const;
 };

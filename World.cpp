@@ -303,6 +303,8 @@ void World::Update( const PlayerInput & _input )
 {
     // reset burst states:
     _ResetBursts();
+    m_explosions.clear();
+    m_losses.clear();
 
     // player commands (none once the ship is gone):
     if( !m_shipDestroyed ) {
@@ -330,6 +332,7 @@ void World::Update( const PlayerInput & _input )
     _UpdateLasers();
     _UpdateMissiles();
     _UpdateSlugs();
+    _UpdateWreck();
     _UpdateShip();
     _UpdateWind();
     _UpdateAlerts();
@@ -451,6 +454,7 @@ void World::_AddParticule( const Vector & _position, const Vector & _direction, 
 
 void World::_AddExplosion( const Vector & _position, const Vector & _direction, const eExplosion _explosion, const eFadeColor _color )
 {
+    m_explosions.emplace_back( Explosion{ _position, _direction, static_cast< double >( _explosion ) / static_cast< double >( eExplosion::medium ), _color } );
     const auto rangeMax{ _explosion == eExplosion::small ? 1.0 : ( _explosion == eExplosion::medium ? 2.0 : 3.0 ) };
     for( int i{ 0 }; i < static_cast< int >( _explosion ); i++ )
         _AddParticule( _position, _direction, Maths::Random( 0, Maths::Pi2 ), Maths::Random( 0, 4 ), Maths::Random( 0.5, rangeMax ), _color );
@@ -808,7 +812,7 @@ void World::_UpdateAttractions()
             attraction += gravityMine.Attraction( pRocket->position );
         // singularity pull (the ship resists it better - it must stay escapable):
         if( m_singularityTicks > 0 )
-            attraction += _SingularityPull( pRocket->position ) * ( pRocket == &m_ship ? 0.5 : 1.0 );
+            attraction += SingularityPull( pRocket->position ) * ( pRocket == &m_ship ? 0.5 : 1.0 );
         // the enraged foreman drags the ship toward itself:
         if( pRocket == &m_ship )
             for( const auto & enemy : m_enemies ) {
@@ -836,9 +840,18 @@ void World::_Detonate( const Vector & _position, const Vector & _direction, cons
 }
 
 
+void World::_AddLoss( const Loss::eKind _kind, const Vector & _position, const double _radius )
+{
+    Loss loss{ _kind, {}, {}, _radius };
+    loss.rocket.position = _position;
+    m_losses.emplace_back( loss );
+}
+
+
 void World::_ExplodeMissile( Missile & _missile )
 {
     _missile.dead = true;
+    m_losses.emplace_back( Loss{ Loss::eKind::missile, _missile.rocket } );
     m_audio.StopLoop( _missile.sound_run );
     m_audio.PlayAt( eSound::missileExplosion, _RelativeToShip( _missile.rocket.position ) );
     _Detonate( _missile.rocket.position, _missile.rocket.momentum, eExplosion::medium, eFadeColor::orange, missileBlastRadius, missileBlastDamage, missileBlastImpulse );
@@ -1241,6 +1254,7 @@ void World::_UpdateEnemies()
                     }
                     if( m_laserSpeed != eLaserSpeed::fast || m_laserPass != eLaserPass::height )
                         m_goodies.emplace_back( Goody{ enemy.rocket.position, Goody::eType::laserUp } );
+                    m_wreck = Wreck{ enemy };
                     _AddScore( 1000 );
                     m_stage.OnBossDefeated();
                     break;
@@ -1258,6 +1272,7 @@ void World::_UpdateEnemies()
                         }
                     if( m_laserSpeed != eLaserSpeed::fast || m_laserPass != eLaserPass::height )
                         m_goodies.emplace_back( Goody{ enemy.rocket.position, Goody::eType::laserUp } );
+                    m_wreck = Wreck{ enemy };
                     _AddScore( 2000 );
                     m_stage.OnBossDefeated();
                     break;
@@ -1270,6 +1285,8 @@ void World::_UpdateEnemies()
                     break;
             }
             enemy.dead = true;
+            if( !enemy.IsBoss() ) // a boss breaks apart later, see _UpdateWreck
+                m_losses.emplace_back( Loss{ Loss::eKind::enemy, enemy.rocket, enemy.type } );
             m_audio.StopLoop( enemy.sound_mainEngine );
             m_audio.StopLoop( enemy.sound_rotationEngine );
             if( !m_shipDestroyed )
@@ -1442,6 +1459,8 @@ void World::_OnMissionCleared()
     m_audio.Play( m_stage.IsBoss() ? eSound::stageCleared : eSound::missionCleared );
     for( auto & enemy : m_enemies ) {
         _AddExplosion( enemy.rocket.position, enemy.rocket.momentum, eExplosion::big );
+        if( !enemy.IsBoss() )
+            m_losses.emplace_back( Loss{ Loss::eKind::enemy, enemy.rocket, enemy.type, 0, true } );
         m_audio.PlayAt( eSound::shipExplosion, _RelativeToShip( enemy.rocket.position ) );
         m_audio.StopLoop( enemy.sound_mainEngine );
         m_audio.StopLoop( enemy.sound_rotationEngine );
@@ -1830,6 +1849,7 @@ void World::_UpdateMines()
         if( !mine.alive ) {
             m_audio.PlayAt( eSound::mineExplosion, _RelativeToShip( mine.position ) );
             _Detonate( mine.position, {}, eExplosion::big, eFadeColor::orange, mineBlastRadius, mineBlastDamage, mineBlastImpulse );
+            _AddLoss( Loss::eKind::mine, mine.position, mine.dynamic.radius );
         }
     std::erase_if( m_mines, []( const Mine & _mine ){ return !_mine.alive; } );
 
@@ -1886,6 +1906,7 @@ void World::_UpdateGravityMines()
         if( !gravityMine.alive ) {
             m_audio.PlayAt( eSound::mineExplosion, _RelativeToShip( gravityMine.position ) );
             _Detonate( gravityMine.position, {}, eExplosion::big, eFadeColor::rose, gravityMineBlastRadius, gravityMineBlastDamage, gravityMineBlastImpulse );
+            _AddLoss( Loss::eKind::gravityMine, gravityMine.position, gravityMine.dynamic.radius );
         }
     std::erase_if( m_gravityMines, []( const GravityMine & _gravityMine ){ return !_gravityMine.alive; } );
 
@@ -1923,6 +1944,7 @@ void World::_UpdateAttractorsDeletion()
         _AddScore( 25 ); // cracking an attractor open is an investment
         m_audio.PlayAt( eSound::attractorExplosion, _RelativeToShip( attractor.position ) );
         _Detonate( attractor.position, {}, eExplosion::medium, eFadeColor::azure, attractor.radius * attractorBlastRadiusFactor, attractorBlastDamage, attractorBlastImpulse );
+        _AddLoss( Loss::eKind::attractor, attractor.position, attractor.radius );
         for( int j{ 0 }; j < 2; j++ ) {
             const int divisions{ 8 };
             for( int k{ 0 }; k < divisions; k++ ) {
@@ -2066,7 +2088,7 @@ void World::_UpdateBlossom()
 }
 
 
-Vector World::_SingularityPull( const Vector & _position ) const
+Vector World::SingularityPull( const Vector & _position ) const
 {
     const auto direction{ m_singularityPosition - _position };
     const auto distanceSquared{ direction.DistanceSquared() };
@@ -2116,7 +2138,7 @@ void World::_UpdateSingularity()
     // drag the free objects in (rockets go through the attraction pathway):
     constexpr double objectDrift{ 10 };
     for( auto & mine : m_mines )
-        mine.position += _SingularityPull( mine.position ) * objectDrift;
+        mine.position += SingularityPull( mine.position ) * objectDrift;
     std::erase_if( m_mines, [ & ]( const Mine & _mine ){
             if( !inCore( _mine.position ) )
                 return false;
@@ -2124,7 +2146,7 @@ void World::_UpdateSingularity()
             return true;
         } );
     for( auto & gravityMine : m_gravityMines )
-        gravityMine.position += _SingularityPull( gravityMine.position ) * objectDrift;
+        gravityMine.position += SingularityPull( gravityMine.position ) * objectDrift;
     std::erase_if( m_gravityMines, [ & ]( const GravityMine & _gravityMine ){
             if( !inCore( _gravityMine.position ) )
                 return false;
@@ -2132,15 +2154,15 @@ void World::_UpdateSingularity()
             return true;
         } );
     for( auto & goody : m_goodies )
-        goody.position += _SingularityPull( goody.position ) * objectDrift;
+        goody.position += SingularityPull( goody.position ) * objectDrift;
     std::erase_if( m_goodies, [ & ]( const Goody & _goody ){ return inCore( _goody.position ); } ); // swallowed whole
     if( m_decoyTicks > 0 ) {
-        m_decoyPosition += _SingularityPull( m_decoyPosition ) * objectDrift;
+        m_decoyPosition += SingularityPull( m_decoyPosition ) * objectDrift;
         if( inCore( m_decoyPosition ) )
             m_decoyHp = 0;
     }
     for( auto & particule : m_particules )
-        particule.position += _SingularityPull( particule.position ) * 18;
+        particule.position += SingularityPull( particule.position ) * 18;
 
     // missiles are swallowed too (silenced, no blast):
     for( auto & missile : m_missiles )
@@ -2266,6 +2288,40 @@ void World::_UpdateSlugs()
 }
 
 
+void World::_UpdateWreck()
+{
+    // the agony of a defeated boss, for the show: explosions run over the hull, faster and faster, then it goes all at once.
+    // Nothing here hurts or pushes anything (these blasts skip the pending list, only their rings are seen)
+    if( !m_wreck )
+        return;
+    auto & rocket{ m_wreck->boss.rocket };
+    const auto color{ m_wreck->boss.type == Enemy::eType::warden ? eFadeColor::violet : eFadeColor::orange };
+    const auto radius{ rocket.dynamic.bodyRadius };
+    rocket.momentum *= 0.98;
+    rocket.position += rocket.momentum;
+    m_wreck->age++;
+    if( m_wreck->age < Wreck::maxAge ) {
+        const auto period{ m_wreck->Progress() < 0.45 ? 14 : ( m_wreck->Progress() < 0.8 ? 9 : 5 ) };
+        if( m_wreck->age % period == 0 ) {
+            const auto position{ rocket.position + Vector::From( Maths::Random( 0, Maths::Pi2 ), Maths::Random( 0.2, 1 ) * radius ) };
+            _AddExplosion( position, rocket.momentum, eExplosion::medium, m_wreck->age % ( period * 2 ) == 0 ? color : eFadeColor::rose );
+            m_blasts.emplace_back( Blast{ position, Maths::Random( 70, 120 ), 0, 0, _RingColor( color ), true } );
+            m_audio.PlayAt( m_wreck->age % ( period * 2 ) == 0 ? eSound::missileExplosion : eSound::mineExplosion, _RelativeToShip( position ) );
+        }
+        return;
+    }
+    m_blasts.emplace_back( Blast{ rocket.position, 640, 0, 0, _RingColor( color ), true } );
+    for( int i{ 0 }; i < 10; i++ ) {
+        const auto angle{ Maths::Pi2 * i / 10 };
+        _AddExplosion( rocket.position + Vector::From( angle, radius * 0.6 ), Vector::From( angle, 3 ), eExplosion::big, i % 2 == 0 ? color : eFadeColor::azure );
+    }
+    m_audio.PlayAt( eSound::attractorExplosion, _RelativeToShip( rocket.position ) );
+    m_audio.PlayAt( eSound::shipExplosion, _RelativeToShip( rocket.position ) );
+    m_losses.emplace_back( Loss{ Loss::eKind::enemy, rocket, m_wreck->boss.type } );
+    m_wreck.reset();
+}
+
+
 void World::_UpdateShip()
 {
     if( m_shipDestroyed ) {
@@ -2330,6 +2386,7 @@ void World::_DestroyShip()
 {
     m_shipDestroyed = true;
     m_shipDestroyedTicks = 0;
+    m_losses.emplace_back( Loss{ Loss::eKind::ship, m_ship } );
     // a ship is lost (in free play the game is won already: nothing is at stake), and the
     // retry keeps the count:
     if( m_stage.Phase() != StageDirector::ePhase::freePlay ) {

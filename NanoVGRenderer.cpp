@@ -5,6 +5,17 @@
 #include "external/nanovg/nanovg_gl.h"
 
 
+namespace
+{
+    // floating-point on purpose: a color beyond 1 is a light, the bloom and the tone mapping take it from there (see PostProcess)
+    NVGcolor ToNanoVG( const Color_d & _color )
+    {
+        const auto color{ _color.ToType< float >() };
+        return ::nvgRGBAf( std::max( color.r, 0.0f ), std::max( color.g, 0.0f ), std::max( color.b, 0.0f ), std::clamp( color.a, 0.0f, 1.0f ) );
+    }
+}
+
+
 // ----------------
 
 NanoVGRenderer::NanoVGRenderer( const OpenGL & _openGL )
@@ -21,9 +32,9 @@ NanoVGRenderer::~NanoVGRenderer()
 }
 
 
-NanoVGRenderer::Frame NanoVGRenderer::CreateFrame( const View & _view ) const
+NanoVGRenderer::Frame NanoVGRenderer::CreateFrame( const View & _view, const double _zoom ) const
 {
-    return { _view, m_context };
+    return { _view, m_context, _zoom };
 }
 
 
@@ -35,13 +46,15 @@ bool NanoVGRenderer::CreateFont( const std::string & _name, const std::string & 
 
 // ----------------
 
-NanoVGRenderer::Frame::Frame( const View & _view, void * _context )
+NanoVGRenderer::Frame::Frame( const View & _view, void * _context, const double _zoom )
     : m_context{ _context }
 {
     // logical coordinates, scaled by the viewport: the device pixel ratio drives the
     // tessellation quality so vector shapes stay crisp at any window size
     ::nvgBeginFrame( static_cast< NVGcontext * >( m_context ),
         static_cast< float >( _view.logical.width ), static_cast< float >( _view.logical.height ), static_cast< float >( _view.scale ) );
+    if( _zoom != 1 )
+        ::nvgScale( static_cast< NVGcontext * >( m_context ), static_cast< float >( _zoom ), static_cast< float >( _zoom ) );
 }
 
 
@@ -82,8 +95,8 @@ void NanoVGRenderer::Frame::Line( const Position_d & _a, const Position_d & _b, 
     ::nvgMoveTo( context, a.x, a.y );
     const auto b{ _b.ToType< float >() };
     ::nvgLineTo( context, b.x, b.y );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgStrokeColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgStrokeColor( context, color );
     ::nvgStrokeWidth( context, static_cast< float >( _strokeWidth ) );
     ::nvgStroke( context );
 }
@@ -97,8 +110,8 @@ void NanoVGRenderer::Frame::FillCircle( const Position_d & _position, const doub
     ::nvgBeginPath( context );
     const auto position{ _position.ToType< float >() };
     ::nvgCircle( context, position.x, position.y, static_cast< float >( _radius ) );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgFillColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgFillColor( context, color );
     ::nvgFill( context );
     if( !_antialias )
         ::nvgShapeAntiAlias( context, 1 );
@@ -113,9 +126,9 @@ void NanoVGRenderer::Frame::GradientCircle( const Position_d & _position, const 
     const auto position{ _position.ToType< float >() };
     const auto radius{ static_cast< float >( _radius ) };
     ::nvgRect( context, position.x - radius, position.y - radius, 2 * radius, 2 * radius ); // it's faster to draw a rect
-    const auto colorInner{ ( _colorInner * 255 ).ToType< unsigned char >() };
-    const auto colorOuter{ ( _colorOuter * 255 ).ToType< unsigned char >() };
-    const NVGpaint gradient{ ::nvgRadialGradient( context, position.x, position.y, 0, radius, ::nvgRGBA( colorInner.r, colorInner.g, colorInner.b, colorInner.a ), ::nvgRGBA( colorOuter.r, colorOuter.g, colorOuter.b, colorOuter.a ) ) };
+    const auto colorInner{ ToNanoVG( _colorInner ) };
+    const auto colorOuter{ ToNanoVG( _colorOuter ) };
+    const NVGpaint gradient{ ::nvgRadialGradient( context, position.x, position.y, 0, radius, colorInner, colorOuter ) };
     ::nvgFillPaint( context, gradient );
     ::nvgFill( context );
     ::nvgShapeAntiAlias( context, 1 );
@@ -128,8 +141,8 @@ void NanoVGRenderer::Frame::StrokeCircle( const Position_d & _position, const do
     ::nvgBeginPath( context );
     const auto position{ _position.ToType< float >() };
     ::nvgCircle( context, position.x, position.y, static_cast< float >( _radius ) );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgStrokeColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgStrokeColor( context, color );
     ::nvgStrokeWidth( context, static_cast< float >( _strokeWidth ) );
     ::nvgStroke( context );
 }
@@ -149,8 +162,28 @@ void NanoVGRenderer::Frame::FillPolygon( const std::vector< Position_d > & _poin
             ::nvgLineTo( context, point.x, point.y );
     }
     ::nvgClosePath( context );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgFillColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgFillColor( context, color );
+    ::nvgFill( context );
+}
+
+
+void NanoVGRenderer::Frame::FillPolygon( const std::vector< Position_d > & _points, const Position_d & _a, const Color_d & _colorA, const Position_d & _b, const Color_d & _colorB ) const
+{
+    if( _points.size() < 3 )
+        return;
+    auto context{ static_cast< NVGcontext * >( m_context ) };
+    ::nvgBeginPath( context );
+    for( size_t i{ 0 }; i < _points.size(); i++ ) {
+        const auto point{ _points.at( i ).ToType< float >() };
+        if( i == 0 )
+            ::nvgMoveTo( context, point.x, point.y );
+        else
+            ::nvgLineTo( context, point.x, point.y );
+    }
+    ::nvgClosePath( context );
+    const auto a{ _a.ToType< float >() }, b{ _b.ToType< float >() };
+    ::nvgFillPaint( context, ::nvgLinearGradient( context, a.x, a.y, b.x, b.y, ToNanoVG( _colorA ), ToNanoVG( _colorB ) ) );
     ::nvgFill( context );
 }
 
@@ -170,8 +203,8 @@ void NanoVGRenderer::Frame::StrokePolygon( const std::vector< Position_d > & _po
             ::nvgLineTo( context, point.x, point.y );
     }
     ::nvgClosePath( context );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgStrokeColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgStrokeColor( context, color );
     ::nvgStrokeWidth( context, static_cast< float >( _strokeWidth ) );
     ::nvgLineJoin( context, NVG_ROUND );
     ::nvgStroke( context );
@@ -193,8 +226,8 @@ void NanoVGRenderer::Frame::StrokePolyline( const std::vector< Position_d > & _p
         else
             ::nvgLineTo( context, point.x, point.y );
     }
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgStrokeColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgStrokeColor( context, color );
     ::nvgStrokeWidth( context, static_cast< float >( _strokeWidth ) );
     ::nvgLineJoin( context, NVG_ROUND );
     ::nvgLineCap( context, NVG_ROUND );
@@ -209,8 +242,8 @@ void NanoVGRenderer::Frame::FillArc( const Position_d & _position, const double 
     ::nvgBeginPath( context );
     const auto position{ _position.ToType< float >() };
     ::nvgArc( context, position.x, position.y, static_cast< float >( _radius ), static_cast< float >( _angleA ), static_cast< float >( _angleB ), _clockWise ? NVG_CW : NVG_CCW );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgFillColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgFillColor( context, color );
     ::nvgFill( context );
 }
 
@@ -221,8 +254,8 @@ void NanoVGRenderer::Frame::StrokeArc( const Position_d & _position, const doubl
     ::nvgBeginPath( context );
     const auto position{ _position.ToType< float >() };
     ::nvgArc( context, position.x, position.y, static_cast< float >( _radius ), static_cast< float >( _angleA ), static_cast< float >( _angleB ), _clockWise ? NVG_CW : NVG_CCW );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgStrokeColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgStrokeColor( context, color );
     ::nvgStrokeWidth( context, static_cast< float >( _strokeWidth ) );
     ::nvgStroke( context );
 }
@@ -238,8 +271,8 @@ void NanoVGRenderer::Frame::FillRectangle( const Position_d & _a, const Position
         ::nvgRoundedRect( context, a.x, a.y, d.u, d.v, static_cast< float >( _borderRadius ) );
     else
         ::nvgRect( context, a.x, a.y, d.u, d.v );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgFillColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgFillColor( context, color );
     ::nvgFill( context );
 }
 
@@ -254,10 +287,10 @@ void NanoVGRenderer::Frame::GradientRectangle( const Position_d & _a, const Posi
         ::nvgRoundedRect( context, a.x, a.y, d.u, d.v, static_cast< float >( _borderRadius ) );
     else
         ::nvgRect( context, a.x, a.y, d.u, d.v );
-    const auto colorTop{ ( _colorTop * 255 ).ToType< unsigned char >() };
-    const auto colorBottom{ ( _colorBottom * 255 ).ToType< unsigned char >() };
+    const auto colorTop{ ToNanoVG( _colorTop ) };
+    const auto colorBottom{ ToNanoVG( _colorBottom ) };
     const NVGpaint gradient{ ::nvgLinearGradient( context, a.x, a.y, a.x, a.y + d.v,
-        ::nvgRGBA( colorTop.r, colorTop.g, colorTop.b, colorTop.a ), ::nvgRGBA( colorBottom.r, colorBottom.g, colorBottom.b, colorBottom.a ) ) };
+        colorTop, colorBottom ) };
     ::nvgFillPaint( context, gradient );
     ::nvgFill( context );
 }
@@ -273,8 +306,8 @@ void NanoVGRenderer::Frame::StrokeRectangle( const Position_d & _a, const Positi
         ::nvgRoundedRect( context, a.x, a.y, d.u, d.v, static_cast< float >( _borderRadius ) );
     else
         ::nvgRect( context, a.x, a.y, d.u, d.v );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgStrokeColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgStrokeColor( context, color );
     ::nvgStrokeWidth( context, static_cast< float >( _strokeWidth ) );
     ::nvgStroke( context );
 }
@@ -306,10 +339,22 @@ void NanoVGRenderer::Frame::Text( const Position_d & _position, const std::strin
         { eTextAlign::center, NVG_ALIGN_MIDDLE | NVG_ALIGN_CENTER },
     };
     ::nvgTextAlign( context, textAligns.find( _textAlign )->second );
-    const auto color{ ( _color * 255 ).ToType< unsigned char >() };
-    ::nvgFillColor( context, ::nvgRGBA( color.r, color.g, color.b, color.a ) );
+    const auto color{ ToNanoVG( _color ) };
+    ::nvgFillColor( context, color );
     const auto position{ _position.ToType< float >() };
     ::nvgText( context, position.x, position.y, _text.c_str(), 0 );
+}
+
+
+void NanoVGRenderer::Frame::TextOn( const Position_d & _origin, const Vector & _x, const Vector & _y, const std::string & _fontName, const double _size, const std::string & _text, const Color_d & _color ) const
+{
+    auto context{ static_cast< NVGcontext * >( m_context ) };
+    const auto origin{ _origin.ToType< float >() };
+    const auto x{ _x.ToFloat() }, y{ _y.ToFloat() };
+    ::nvgSave( context );
+    ::nvgTransform( context, x.u, x.v, y.u, y.v, origin.x, origin.y );
+    Text( {}, _fontName, _size, _text, _color, eTextAlign::center );
+    ::nvgRestore( context );
 }
 
 
@@ -336,8 +381,7 @@ void NanoVGRenderer::Frame::Reflect( const Position_d & _position, const double 
                             position.x - radius, position.y );
     ::nvgClosePath( context );
     const auto sinAnim90{ sinAnim * 0.9 };
-    const auto color{ ( Color_d{ _color.r + ( 1 - _color.r ) * sinAnim90, _color.g + ( 1 - _color.g ) * sinAnim90, _color.b + ( 1 - _color.b ) * sinAnim90 } * 255 ).ToType< unsigned char >() };
-    ::nvgFillColor( context, ::nvgRGBA( color.r, color.g, color.b, static_cast< unsigned char >( 200 * ( sinAnim90 + 0.1 ) ) ) );
+    ::nvgFillColor( context, ToNanoVG( { _color.r + ( 1 - _color.r ) * sinAnim90, _color.g + ( 1 - _color.g ) * sinAnim90, _color.b + ( 1 - _color.b ) * sinAnim90, 0.78 * ( sinAnim90 + 0.1 ) } ) );
     ::nvgFill( context );
     ::nvgRestore( context );
 }

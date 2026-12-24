@@ -89,7 +89,7 @@ void SplashScreen::Draw( const NanoVGRenderer::Frame & _frame, const std::string
                 scene.Add( Mesh3D::Torus( _radius * grow, _tube, 40, 5, [ & ]( const int _segment, const int, Mesh3D::Face & _out ) {
                         const bool lit{ _segment % 8 < 4 };
                         _out.color = lit ? _lit : _dark;
-                        _out.glow = lit ? 0.35 : 0.1;
+                        _out.glow = lit ? 0.8 : 0.1; // the lit half burns
                         _out.edge = { _lit.r, _lit.g, _lit.b, 0.55 };
                         _out.edgeWidth = 1;
                     } ).Transformed( [ & ]( const Vector3 & _v ) { return _v.RotatedZ( _spin ).RotatedX( _tiltX ).RotatedY( _tiltY ); } ) );

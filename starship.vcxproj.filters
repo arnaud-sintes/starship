@@ -8,6 +8,48 @@
     <ClCompile Include="external\glew\glew.c">
       <Filter>external\glew</Filter>
     </ClCompile>
+    <ClCompile Include="Backdrop.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Effects.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="EnergyShield.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Gpu.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Hulls.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Items.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="MeshBatch.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Graphics.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="LightField.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="PostProcess.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="SpriteBatch.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Scenery.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Staging.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
+    <ClCompile Include="Wreckage.cpp">
+      <Filter>game</Filter>
+    </ClCompile>
     <ClCompile Include="AttractorField.cpp">
       <Filter>game</Filter>
     </ClCompile>
@@ -30,9 +72,6 @@
       <Filter>game</Filter>
     </ClCompile>
     <ClCompile Include="Mine.cpp">
-      <Filter>game</Filter>
-    </ClCompile>
-    <ClCompile Include="SpikedBall.cpp">
       <Filter>game</Filter>
     </ClCompile>
     <ClCompile Include="Rocket.cpp">
@@ -106,6 +145,48 @@
     <ClInclude Include="external\miniaudio\miniaudio.h">
       <Filter>external\miniaudio</Filter>
     </ClInclude>
+    <ClInclude Include="Backdrop.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Effects.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="EnergyShield.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Gpu.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Hulls.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Items.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="MeshBatch.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Graphics.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="LightField.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="PostProcess.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="SpriteBatch.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Scenery.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Staging.h">
+      <Filter>game</Filter>
+    </ClInclude>
+    <ClInclude Include="Wreckage.h">
+      <Filter>game</Filter>
+    </ClInclude>
     <ClInclude Include="AttractorField.h">
       <Filter>game</Filter>
     </ClInclude>
@@ -125,9 +206,6 @@
       <Filter>game</Filter>
     </ClInclude>
     <ClInclude Include="Laser.h">
-      <Filter>game</Filter>
-    </ClInclude>
-    <ClInclude Include="SpikedBall.h">
       <Filter>game</Filter>
     </ClInclude>
     <ClInclude Include="Mesh3D.h">

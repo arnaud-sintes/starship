@@ -1,13 +1,22 @@
 #include "NanoVGRenderer.h"
 #include "core/Timer.h"
 #include "Game.h"
+#include "Graphics.h"
 #include "core/Packer.h"
 #include "core/Macros.h"
 #include "version.h"
 
-int main( const int _argc, char * _argv[] )
+// on the machines with two GPUs, asks the drivers for the powerful one:
+extern "C" {
+    __declspec( dllexport ) unsigned long NvOptimusEnablement{ 1 };
+    __declspec( dllexport ) int AmdPowerXpressRequestHighPerformance{ 1 };
+}
+
+
+static int _Run( const int _argc, char * _argv[] )
 {
     Game::Options options;
+    auto quality{ Graphics::eQuality::automatic };
     bool showFps{ false }; // --fps: the frame rate information at the bottom left
     std::vector< double > screenshots; // TEMPORARY test option: --screenshot=2,5 saves screenshot1.bmp 2s after the start, screenshot2.bmp at 5s, then quits
     for( int i{ 1 }; i < _argc; i++ ) {
@@ -27,6 +36,10 @@ int main( const int _argc, char * _argv[] )
             options.cheats = true;
         else if( std::string_view{ _argv[ i ] } == "--fps" ) // the frame rate information
             showFps = true;
+        else if( std::string_view{ _argv[ i ] } == "--quality=low" ) // for the weak GPUs (the game also falls back to it by itself)
+            quality = Graphics::eQuality::low;
+        else if( std::string_view{ _argv[ i ] } == "--quality=high" ) // whatever it costs
+            quality = Graphics::eQuality::high;
         else if( std::string_view{ _argv[ i ] } == "--stocks" ) // TEMPORARY test option: free play with big stocks of missiles and mines
             options.stocks = true;
         else if( std::string_view{ _argv[ i ] } == "--maxed" ) // TEMPORARY test option: the ship and the weapons at their maximum
@@ -63,13 +76,20 @@ int main( const int _argc, char * _argv[] )
     nanoVG.CreateFont( "openSansBold", resources->find( "OpenSans-ExtraBold.ttf" )->second );
     nanoVG.CreateFont( "sourceCodePro", resources->find( "SourceCodePro-Regular.ttf" )->second );
 
+    std::unique_ptr< Graphics > graphics;
+    {
+        const auto context{ ogl.MakeCurrent() };
+        graphics = std::make_unique< Graphics >( nanoVG, view, quality );
+    }
+
     const unsigned long long frameRate{ 60 }; // 60 fps render target
     const unsigned long long tickRate{ 60 }; // fixed simulation rate
     Game game{ window, view, *resources, static_cast< int >( tickRate ), options };
 
     // fixed-timestep simulation, decoupled from rendering: the accumulator collects
     // wall-clock time and the world ticks at exactly tickRate, so a late frame
-    // triggers catch-up ticks instead of slowing the game down
+    // triggers catch-up ticks instead of slowing the game down (its slow motions are
+    // asked for: the time goes slower, the ticks stay the same)
     const unsigned long long tickDuration{ 1'000'000'000ull / tickRate };
     const unsigned long long maxCatchUp{ 5 * tickDuration }; // under sustained overload, slow down rather than spiral
     unsigned long long accumulator{ tickDuration }; // simulate the first tick immediately
@@ -83,35 +103,48 @@ int main( const int _argc, char * _argv[] )
 
         // simulation:
         const auto currentTime{ timer.Get() };
-        accumulator = std::min( accumulator + ( currentTime - lastTime ), maxCatchUp );
+        const auto elapsed{ currentTime - lastTime };
+        const auto pace{ game.Pace( static_cast< double >( elapsed ) * 1e-9 ) };
+        accumulator = std::min( accumulator + ( pace < 1 ? static_cast< unsigned long long >( static_cast< double >( elapsed ) * pace ) : elapsed ), maxCatchUp );
         lastTime = currentTime;
         while( accumulator >= tickDuration ) {
             accumulator -= tickDuration;
             game.Tick();
         }
 
-        // rendering:
+        // rendering (between two ticks in slow motion, otherwise the picture would jerk):
         const auto context{ ogl.MakeCurrent() };
-        context.Viewport( view );
-        context.Clear( { 0, 0.035, 0.075 } );
-        {
-            const auto frame{ nanoVG.CreateFrame( view ) };
-            game.Draw( frame );
-
-            // frame rate information:
-            if( showFps ) {
-                temper.Update();
-                const auto & fpsState{ fpsContext.Update() };
-                const std::string fps{ std::format( "FPS {:.3}  |  {:.3}%{}", fpsState.avgFrameRate, fpsState.avgConsumption, fpsState.frameDropped ? "  |  FRAME DROPPED" : "" ) };
-                frame.Text( { 6, view.logical.ToType< double >().height - 4 }, "sourceCodePro", 13, fps, { 1, 1, 1, fpsState.frameDropped ? 0.9 : 0.4 }, NanoVGRenderer::Frame::eTextAlign::bottomLeft );
-            }
-        } // the frame is flushed
+        graphics->BeginFrame();
+        game.Draw( *graphics, { pace, pace < 1 ? static_cast< double >( accumulator ) / tickDuration : 0 } );
+        if( showFps ) { // of the previous frames
+            const auto & fpsState{ fpsContext.Update() };
+            const std::string fps{ std::format( "FPS {:.3}  |  CPU {:.3}%  |  GPU {:.2f} ms{}{}", fpsState.avgFrameRate, fpsState.avgConsumption, graphics->GpuMilliseconds(),
+                graphics->LowQuality() ? "  |  LOW QUALITY" : "", fpsState.frameDropped ? "  |  FRAME DROPPED" : "" ) };
+            graphics->CreateFrame().Text( { 6, graphics->Screen().v - 4 }, "sourceCodePro", 13, fps, { 1, 1, 1, fpsState.frameDropped ? 0.9 : 0.4 }, NanoVGRenderer::Frame::eTextAlign::bottomLeft );
+        }
+        graphics->EndFrame();
+        temper.Update(); // everything is sent to the GPU
         if( shotsTaken < screenshots.size() && static_cast< double >( currentTime - startTime ) * 1e-9 >= screenshots.at( shotsTaken ) ) {
             context.SaveScreenshot( std::format( "screenshot{}.bmp", ++shotsTaken ) );
             if( shotsTaken == screenshots.size() )
-                return 0;
+                break;
         }
     }
 
+    const auto context{ ogl.MakeCurrent() }; // to free the GPU objects
+    graphics.reset();
     return 0;
+}
+
+
+int main( const int _argc, char * _argv[] )
+{
+    try {
+        return _Run( _argc, _argv );
+    }
+    catch( const std::exception & _exception ) {
+        std::cerr << _exception.what() << std::endl;
+        Win32::ShowError( _exception.what() );
+        return -1;
+    }
 }

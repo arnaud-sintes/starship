@@ -25,6 +25,7 @@ public:
     // a blocking HTTPS GET (short timeouts, 256 KB at most): the body when the answer is 200, nothing otherwise (no network included)
     static std::optional< std::string > HttpsGet( const std::wstring & _host, const std::wstring & _path, const std::wstring & _userAgent );
     static void OpenUrl( const std::string & _url ); // in the default browser
+    static void ShowError( const std::string & _message ); // a blocking message box: there is no console
 
 private:
     static Handle _GetModuleHandle();

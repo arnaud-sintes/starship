@@ -22,6 +22,8 @@ Bonus items:
 
 - game-over screen: no UI confirmation sound on the retry click
 - ship upgrade screen: buying a level borrows `laserPowerUp` - wants a dedicated `shipUpgrade.wav` (mechanical clunk / power-up chime)
+- jump between two missions: borrows the `shipMainEngine` loop and `attractorExplosion` at the arrival - wants a `jumpCharge.wav` (rising) and a `jumpArrival.wav` (deep thud)
+- boss entrance: silent apart from the fight itself - could use a `bossEntrance.wav` (low brass hit)
 - blast shockwaves have no dedicated boom (they ride each source's explosion sound - acceptable)
 
 ### Priority order

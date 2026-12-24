@@ -1,6 +1,6 @@
 #pragma once
 
-#include "NanoVGRenderer.h"
+#include "core/Maths.h"
 
 
 // --------------
@@ -43,7 +43,7 @@ struct Rocket
         double acceleration_rate;
         double decceleration_rate;
         double quality; // better quality -> less nozzle size, with incidence on total mass (drag force penality)
-        mutable int burster; // visual flicker only, mutated during const Draw
+        mutable int burster; // visual flicker only, mutated when drawn
     };
     Engine engine;
 
@@ -58,7 +58,7 @@ struct Rocket
         double acceleration_rate;
         double decceleration_rate;
         double quality; // better quality -> less nozzle size, with incidence on total mass (drag force penality)
-        mutable std::array< int, 2 > burster; // visual flicker only, mutated during const Draw
+        mutable std::array< int, 2 > burster; // visual flicker only, mutated when drawn
     };
     Rotator rotator;
 
@@ -78,7 +78,7 @@ struct Rocket
         std::array< std::array< Burst, 2 >, 2 > rotators;
         double totalMass{ 0 };
         Vector attraction;
-        // geometry shared between Update() and Draw():
+        // geometry shared between Update() and the drawing (see Hulls):
         double propellantRadius{ 0 };
         double tankRadius{ 0 };
         double bodyStrokeWidth{ 0 };
@@ -97,9 +97,8 @@ struct Rocket
     void ReceiveImpact( const Vector & _position, const Vector & _momentum, const double _impact );
     void RefreshGeometry(); // called by Update; also call once at spawn so collisions never see a zero bounding box
     void Update();
-    void Draw( const NanoVGRenderer::Frame & _frame, const Vector & _translation ) const;
 
-    // visual-only blink state, mutated during const Draw
+    // visual-only blink state, mutated when drawn (see Hulls)
     // (public so Rocket stays an aggregate - private data would forbid braced init):
     mutable int shieldBlink{ 0 };
     mutable int propellantBlink{ 0 };

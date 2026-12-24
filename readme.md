@@ -1,4 +1,4 @@
-# Starship beta 0.0.21
+# Starship beta 0.0.22
 
 ## Goal
 
@@ -8,16 +8,19 @@ The game is split in **stages**, each one a sequence of **missions** displayed a
 - the **Foreman** (stage 1 boss), announced by a flashing red alert after 1-5: a huge guild mining barge circling you slowly, its head always facing you. It is drawn as a real piece of heavy machinery in fake 3D: a steel hull carrying ore hoppers and a bridge, two outrigger pods, and a bore head at its bow, a fluted drill spinning in a gyroscope of three tumbling cutter rings. Its thrusters are the real ones: the four small attitude nozzles on its pods fire as it turns. As it takes damage its hull cracks and runs red-hot, hoppers burn away and a cutter ring breaks. Its **rear core** (the glowing heart of its main engine, behind the stern) is armored most of the time; every few seconds it **vents**: it glows amber as a warning, then the barge freezes in place and the core's armor petals sweep open (cyan, flashing white when hit) while the thin technical rings circling it spin up, for a few seconds, taking **4x laser damage**. Get behind it fast: while venting it stops its aimed fire and lashes out through its rear with slug fans. Missiles and blasts hurt its hull less than lasers, and its hit points follow your laser fire power. It plows through strange attractors, shattering them at the cost of some hull. Three phases (marked on its health bar): aimed slug fans and homing missile pairs, then released wasps and gravity mines laid in its wake, then an enraged **slug spiral** and a gravity well dragging you in. It leaves a **laser power-up** behind
 - **Stage 2** - *Stellis Secura, the attractors belt*: five tougher missions (kill 25 / survive 90 s / kill 40 / survive 120 s / kill 60) as you close in on the planet: the strange attractors belt gets denser than ever and the guild sends its whole fleet
 - the **Warden** (stage 2 boss), announced by the same flashing alert after 2-5: a sentinel of the belt, a faceted crystal sphere turning slowly with an eye that follows you, wrapped in a gyroscope of three tumbling rings and a crown of spikes, **untouchable behind its barrier** while its three **pylons** stand (crystals orbiting on a tilted, wobbling plane, passing in front of and behind the core: you hit them and feel their pull exactly where you see them). Each pylon is a gravity well that drags you in, fires aimed slugs and feeds the core by a tether: shoot them down one by one (their remaining hull is the ring around them). Every fallen pylon speeds the others up and unleashes more: gravity mines closing the arena, wasps, rings of slugs. Once all three are down the barrier drops, the eye burns open and drags you toward it: finish it for a **laser power-up** and a big score. Like the Foreman, it plows through strange attractors (and so do its pylons, at the cost of some of their hull), and its hit points follow your laser fire power
+- a defeated boss does not just vanish: time slows down, explosions run over its hull faster and faster, then it goes all at once in a blinding blast that throws its parts all over the place (all for show: it cannot hurt you any more)
 - the pressure ramps up from mission to mission: more concurrent enemies, more gravity mines, a denser field of strange attractors (it fills in out of your sight), and a shorter delay (2.5s down to 0.6s) before a destroyed enemy is replaced
+- between two missions your ship **jumps**: it leaves the hangar, turns, charges its engine and goes through a tunnel of light to the next place. Each boss makes an **entrance** the first time you meet it, and the camera closes in, in slow motion, on the **last kill** of a mission. A click skips the jumps and the entrances
 - entering a new stage pauses the game on a full-screen **scenario screen** (like the prologue, click to engage) describing what awaits you
 - clearing a mission wipes out the remaining hostiles and fully restores your shield and propellant
-- clearing a mission also earns a **skill point**: once the mission cleared banner is over, the game pauses on the **ship upgrade** screen, where you spend it on one of the four ship systems (5 levels each). The hull grows with your build - a thicker shield ring, a bigger tank, a wider nozzle - and so does its mass:
+- clearing a mission also earns a **skill point**: once the mission cleared banner is over, the game pauses on the **ship upgrade** screen, where you spend it on one of the four ship systems (5 levels each). Your ship turns there in 3D, and every level is bolted on under your eyes - more and thicker armor plates, longer and fatter tanks, a wider engine bell (helped by two side ones from level 3), bigger thruster pods, one more pair of guns every two laser beams. Its mass grows with it:
     - **Shield**: +20% capacity and faster repair, but heavier (slower)
     - **Propellant**: +30% tank and faster refuel, but heavier (slower)
     - **Engine**: +30% thrust and quicker spool-up, burns more propellant
     - **Rotators**: +20% turn power, sharper aiming
 - after the last mission, an **epilogue** screen (with your final score) ends the story, then the game goes on in **free play** (endless, no objective, the last mission's setup)
-- the starfield follows the story: a dense sky in deep space (stage 1), thinning out in the glare of the planet (stage 2)
+- the sky follows the story: a dense and cold deep space (stage 1), a warmer one thinning out in the glare of the planet (stage 2), green and wild in free play; each boss takes it over with its own colors
+- so does the horizon: the **blockade fleet** of the guild stands behind stage 1, one more of its barges in flames after every mission, and the planet **Stellis Secura**, a distant dot at first, ends up filling the sky of stage 2. Asteroids and wrecks drift far behind you (scenery: only the small dark planets with a glowing atmosphere can be touched)
 
 You have **5 ships** (shown under the score). When one is destroyed, you retry the **current mission** with the gear (laser power, missiles, mines, ship upgrades) minus a ship; your **score is kept**. Lose the fifth and it is **game over**: click to start a new game from the very beginning. Free play, once the story is complete, has no such limit.
 
@@ -79,6 +82,8 @@ When destroying an enemy, goodies may appears (50% chance). They are ranked from
 - The closest enemy is designated by a faint line and, when 15+ ship lengths away, a **chevron** orbiting your ship with the distance in **ship lengths**
 - Scoring rewards *outcomes* over grinding: laser hit **2**, missile-on-missile trick **5**, goody pickup **5**, mine hit **5**, missile shot down **10**, gravity mine sniped **15**, attractor destroyed **25**, enemy destroyed **100** (and nothing for events you merely suffered)
 - All engines (left and right / upper and lower, and main engine) will consume propellant
+- The hulls of all rockets are **generated in 3D from what they are made of**, and show their state as light: the armor ring (which is the hit circle) and its seams turn from white to red as the shield drops, the bands of the tanks go out one by one as the propellant burns, and both blink under 25%
+- What is destroyed **breaks into the parts it was built from** - armor plates, tanks, wings, guns, chunks of planet with their burning core - thrown away red-hot, tumbling and cooling down. Your armor **loses its plates** one by one as the shield drops, and gets them back as it repairs. This debris hurts nobody
 - Propellant tank of all rockets got a *capacity*, a natural *production rate* (refill when no thrust) and a *quality factor* that will reduce the overall *ship form factor* (therefore the ship *mass*) regarding its capacity
 - Shield of all rockets got a *capacity*, a natural *repair rate* and a *quality factor* that will reduce the *shield form factor* (therefore the ship *mass*) regarding its capacity
 - Engines of all rockets (both *main engine* and lateral *rotator engines*) got a *power*, an *acceleration* and *deceleration rates* and a *quality factor* that will reduce the *engine form factor* (therefore the ship *mass*) regarding its power
@@ -86,7 +91,7 @@ When destroying an enemy, goodies may appears (50% chance). They are ranked from
 - Rotation occurs using a proper rotation momentum, created thanks to the four lateral engines, as it's hard to manually manage, a change of mouse position will automatically deal with these engine to properly rotate the ship as expected (front of the ship pointing in the mouse cursor current position)
 - A slight *solar density* factor will slowly reduce the thrust motion
 - The **solar wind** blows in waves: a global drift plus local gusts varying across space, gently pushing every rocket, mine, goody and dust particle (listen to the wind ambience swelling and panning with the local flow)
-- *Strange attractors* with variable masses attracts all rockets at proximity, can be used as natural shield with some training
+- *Strange attractors*, small dark planets with variable masses, attract all rockets at proximity and can be used as natural shield with some training. Their atmosphere **lights up** as they take hold of your ship, and their crust **cracks open** as they are damaged
 - **Gravity mines** (dark red, spiked and tumbling in 3D, don't confuse them with your green magnetic mines) roam the void around you: they pull everything nearby - ship, enemies, missiles, even your own mines and the dust - into themselves and detonate on contact with a heavy blast; shoot them from a distance (**+15 pts**) or lure your pursuers through their pull
 - The attractor fields drag free-floating objects too: mines (both kinds) and the decoy beacon slowly sink toward nearby attractors and detonate on contact
 - A shield alert will occur when being under 25% of the shield capacity
@@ -94,9 +99,9 @@ When destroying an enemy, goodies may appears (50% chance). They are ranked from
 - Collision engine takes properly in account *enemies* (including enemy/enemy collisions), *ship*, *plasma shield*, *laser beam* and *missiles* (including missile/missile collisions)
 - **Explosions have a blast range**: anything caught in the impact zone takes distance-falloff damage and is knocked back; missiles and mines caught in a blast detonate in turn, so tight formations and mine fields go up in **chain reactions** (the plasma shield blocks blast damage, not the shove - and yes, exploding an enemy point-blank hurts you too)
 - Each mission defines its enemy roster (each death respawns the same type off-screen; most shields increase with your laser fire power to remain fair); the free play setup is the last mission's, which is the hardest so far (5 chasers, 4 wasps, 2 snipers, 48 gravity mines, the full attractors belt). The enemy types:
-  - **chasers** (*pink*) hunting you and launching a homing-missile every 5 seconds
-  - **snipers** (*pale red*) creeping to the edge of your screen, then holding position and firing fast **lead-compensated slugs** at your predicted position - it only shoots when visible, punishes straight-line flying, and never flees: close in to finish it (**+150 pts**)
-  - **wasps** (*yellow*, small and fast) ramming you kamikaze-style: fragile, but their death blasts chain (**+40 pts** each)
+  - **chasers** (*pink*, two claws around a red eye, no two with the same tank and engine) hunting you and launching a homing-missile every 5 seconds
+  - **snipers** (*pale red*, a long rail gun between two outriggers) creeping to the edge of your screen, then holding position and firing fast **lead-compensated slugs** at your predicted position - it only shoots when visible, punishes straight-line flying, and never flees: close in to finish it (**+150 pts**)
+  - **wasps** (*yellow*, small and fast, striped, with a red-hot sting) ramming you kamikaze-style: fragile, but their death blasts chain (**+40 pts** each)
 - When your shield is fully depleted, the next hit destroys the ship: after the explosion, click to retry the current mission, or to start over when it was your last ship (enemies keep patrolling the wreck in the background...)
 - The game opens on an animated **title screen** with a small menu: **START NEW GAME**, and an **ENABLE THE IN-GAME TUTORIAL** checkbox (unchecked by default). Click, or pick with the up/down keys or the pad and confirm with enter, space or A; the first mission briefing follows
 - At startup the game checks in the background, if a network connection is available, whether a **newer release** exists on GitHub: if so, a notice with a **clickable link** to the download page shows on the menu screens (nothing at all when offline)
@@ -105,7 +110,8 @@ When destroying an enemy, goodies may appears (50% chance). They are ranked from
 
 Handy to try things out (they are not part of the story):
 
-- `starship.exe --cheats` activates the two following keys (they do nothing otherwise), and `starship.exe --fps` shows the frame rate information at the bottom left
+- `starship.exe --cheats` activates the two following keys (they do nothing otherwise), and `starship.exe --fps` shows the frame rate, CPU and GPU information at the bottom left
+- `starship.exe --quality=low` lightens the effects for a weak graphics card, `--quality=high` never does; by default the game starts in high quality and switches to low by itself when the graphics card cannot follow
 - **F9** skips the mission banners, brings a mission to its last kill (or last seconds) and a boss just above its next phase
 - **F10** toggles invincibility (an "INVINCIBLE" label is shown)
 - command line options start the game straight in a test setup, with an invincible ship:
@@ -120,22 +126,27 @@ Handy to try things out (they are not part of the story):
 
 ## Technical
 
-Starship relies on the [NanoVG](https://github.com/memononen/nanovg) vector graphics library on top of *OpenGL* for *hardware accelerated* displays.
+Starship relies on the [NanoVG](https://github.com/memononen/nanovg) vector graphics library on top of *OpenGL* (3.3 at least) for *hardware accelerated* displays, surrounded by its own shaders.
+
+The picture is made like a film: the scene is drawn in **high dynamic range** (floating-point targets, where a laser really is brighter than white paint), then developed - bloom, exposure, highlights rolling off, a color grade for each stage, a trace of grain. In between, shockwaves bend the picture, the air shimmers behind the engines, and the singularity bends the light of what lies behind it. The HUD, the texts and the cursor are drawn afterwards, so they stay sharp.
+
+**Everything that burns lights its surroundings**: up to 32 lights at a time (lasers, slugs, blasts, engines, mines, goodies, boss cores...) shine on the gas clouds, the planets, the smoke, the debris, the hulls and the 3D bosses, and the strange attractors cast shadows. The gas and the planets are computed by the graphics card, nothing is a texture. The sparks, embers, smoke, debris and the camera (shake, zoom, cinema bars) only watch the simulation: they never influence it.
+
 Everything drawn is culled against the screen, and the strange-attractor field is indexed by a uniform spatial grid so both rendering and physics only visit what is nearby.
 
 Sound effects are played through [miniaudio](https://miniaud.io/)'s engine (WASAPI): positional volume/pan and continuous pitch modulation of the engine loops are mixed on the OS audio callback with proper resampling.
 
 The simulation runs at a **fixed 60Hz timestep, decoupled from rendering**: wall-clock time is accumulated and late frames trigger catch-up ticks, so the game always runs at real-time speed (under sustained overload, catch-up is capped and the game slows down rather than spiraling).
 
-The code is organized around a few focused classes: `World` (simulation only), `StageDirector` (stage/mission table and flow: objectives, rosters, goody tiers), `ShipUpgrades` (skill points and ship system levels), `SceneRenderer`/`Hud` (drawing only), `Mesh3D`/`SpikedBall` (fake-3D drawing helpers), `Game` (input, prologue and composition), `AudioDirector`/`Audio` (game events to positional sounds, backend behind a facade).
+The code is organized around a few focused classes: `World` (simulation only), `StageDirector` (stage/mission table and flow: objectives, rosters, goody tiers), `ShipUpgrades` (skill points and ship system levels), `SceneRenderer`/`Hud` (drawing only), `Graphics` (the shader passes: `Backdrop`, `SpriteBatch`, `EnergyShield`, `PostProcess`), `LightField` (the lights of the frame), `Effects` (particles and camera shake), `Wreckage` (the parts of what was destroyed), `Scenery` (fleet, planet, asteroids and wrecks far behind), `Staging` (jumps, entrances, slow motions and where the camera looks), `Hulls` (the ships and the missiles, generated from their systems), `Items` (mines, goodies, decoy, turret), `Mesh3D`/`MeshBatch` (fake-3D solids and their fast drawing), `Game` (input, prologue and composition), `AudioDirector`/`Audio` (game events to positional sounds, backend behind a facade).
 
-The mines, the Foreman, the Warden and the singularity are drawn in **fake 3D** on top of the 2D vector renderer: their parts are 3D points or solids (boxes, beams, cones and cylinders, lathed drills...), rotated then projected, only the faces turned toward the viewer are drawn (lit from the upper left, painter's order, far to near). The bosses use an *oblique projection* in which the ground plane is exactly the game's and heights shift up the screen: the Foreman's rear core is drawn where it is hit, and the Warden's pylons orbit in 3D, passing in front of and behind the core, while being hit and pulling exactly where they are projected. Everything stays 2D for the simulation: hit boxes are circles.
+The ships, the missiles, the mines, the goodies, the bosses and the singularity are drawn in **fake 3D**: their parts are 3D points or solids (boxes, beams, cones and cylinders, lathed drills...), rotated then projected, only the faces turned toward the viewer are drawn (lit by the sun from the upper left and by the lights around, painter's order, far to near). It is an *oblique projection* in which the ground plane is exactly the game's and heights shift up the screen: the Foreman's rear core is drawn where it is hit, and the Warden's pylons orbit in 3D, passing in front of and behind the core, while being hit and pulling exactly where they are projected. Everything stays 2D for the simulation: hit boxes are circles.
 
 Resources (fonts and sound effects) are all packed in a unique *resource.dat* file using a custom packer.
 
 The game is designed at a fixed **logical height of 900** (DPI aware): the gameplay scale is identical on every monitor while the logical width follows the screen aspect ratio, so the frame always fills the display edge to edge - no letterbox bars, no distortion. Windowed mode covers the whole primary monitor work area; being vector-drawn, everything stays crisp at any scale.
 
-Vsync is disabled and the render loop is paced to 60fps by a high-resolution timer: an fps counter is displayed with a consumption percent indicator showing how much of the targeted 16.7ms timespan is currently used, a frame drop alert being displayed when the loop limit is exceeded.
+Vsync is disabled and the render loop is paced to 60fps by a high-resolution timer. With `--fps`, a counter is displayed with how much of the targeted 16.7ms timespan the processor uses and the milliseconds the graphics card takes, a frame drop alert being displayed when the loop limit is exceeded. In the slow motions (a boss death, the last kill of a mission) the ticks stay the same but come more slowly, and the picture is extrapolated between two of them.
 
 ## Thanks
 

@@ -21,24 +21,18 @@ namespace
 
 
 SceneRenderer::SceneRenderer( const Dimension_ui & _screenDimension )
-    : m_screenDimension{ _screenDimension }
-    , m_screenCenter{ static_cast< double >( _screenDimension.width ) * 0.5, static_cast< double >( _screenDimension.height ) * 0.5 }
+    : m_screen{ static_cast< double >( _screenDimension.width ), static_cast< double >( _screenDimension.height ) }
+    , m_screenCenter{ m_screen * 0.5 }
+    , m_shipPlace{ m_screenCenter }
     , m_starField{ _screenDimension }
 {}
 
 
-bool SceneRenderer::_Visible( const World & _world, const Vector & _worldPosition, const double _radius ) const
+bool SceneRenderer::_Visible( const Vector & _worldPosition, const double _radius ) const
 {
-    const auto relative{ _worldPosition - _world.Ship().position };
+    const auto relative{ _worldPosition - m_camera };
     return std::abs( relative.u ) <= m_screenCenter.u + _radius
         && std::abs( relative.v ) <= m_screenCenter.v + _radius;
-}
-
-
-void SceneRenderer::DrawBackdrop( const World & _world, const NanoVGRenderer::Frame & _frame )
-{
-    m_starField.SetDensity( _world.Stage().StarDensity() );
-    m_starField.Draw( _frame, _world.Ship().momentum * 2 );
 }
 
 
@@ -64,13 +58,13 @@ void SceneRenderer::_DrawWarden( const Enemy & _enemy, const NanoVGRenderer::Fra
     const Color_d accent{ exposed ? Color_d{ 1, 0.35 + 0.35 * health, 0.55 + 0.3 * health } : violet };
     const bool hit{ boss.coreFlash > 0 };
 
-    Scene3D scene{ center, 0, 1 };
+    Scene3D scene{ center, 0, 1, 0, m_lights.Around( center, Enemy::pylonOrbit ) };
     const auto r{ R * 0.85 }; // the sphere
     const auto viewer{ Vector3::Viewer() };
     const auto project{ [ & ]( const Vector3 & _point ) { return scene.ProjectModel( _point ); } };
 
     // where the eye looks: toward the ship, and a bit toward the viewer
-    const auto toShip{ m_screenCenter - center };
+    const auto toShip{ m_shipPlace - center };
     const auto gaze{ ( Vector3{ toShip.u, toShip.v, 0 }.Normalized() * 0.55 + Vector3{ 0, 0, 0.8 } ).Normalized() };
 
     scene.Add( { 0, 0, -400 }, [ & ]() {
@@ -143,7 +137,7 @@ void SceneRenderer::_DrawWarden( const Enemy & _enemy, const NanoVGRenderer::Fra
         }
         _frame.FillPolygon( circle( eyeRadius * 1.25, 1 ), { 0.04, 0.02, 0.08 } );
         _frame.StrokePolygon( circle( eyeRadius * 1.25, 1 ), violet, 3 );
-        _frame.FillPolygon( circle( eyeRadius * ( exposed ? 0.8 + pulse * 0.15 : 0.55 ), 2 ), eye );
+        _frame.FillPolygon( circle( eyeRadius * ( exposed ? 0.8 + pulse * 0.15 : 0.55 ), 2 ), eye.Lit( exposed ? 2.4 : 1.5 ) );
         _frame.FillPolygon( circle( eyeRadius * 0.28, 3 ), { 0.05, 0.03, 0.08 } ); // the pupil
         if( exposed )
             for( int i{ 0 }; i < 12; i++ ) { // crown of flames
@@ -235,7 +229,7 @@ void SceneRenderer::_DrawWarden( const Enemy & _enemy, const NanoVGRenderer::Fra
             _frame.Line( project( space ), project( surface ), { ice.r, ice.g, ice.b, 0.7 }, 2 );
             for( int bead{ 0 }; bead < 3; bead++ ) { // energy flowing to the core
                 const auto t{ std::fmod( anim * 0.7 + bead / 3.0 + i * 0.3, 1.0 ) };
-                _frame.FillCircle( project( space + ( surface - space ) * t ), 3.5, { 1, 1, 1, 0.9 } );
+                _frame.FillCircle( project( space + ( surface - space ) * t ), 3.2, Color_d{ 0.8, 0.85, 1, 0.9 }.Lit( 2.2 ) );
             }
         } );
         const bool flash{ boss.pylonFlash.at( index ) > 0 };
@@ -278,7 +272,7 @@ void SceneRenderer::_DrawForeman( const Enemy & _enemy, const NanoVGRenderer::Fr
     m_foremanAnim += 0.03 + ( 1 - health ) * 0.03;
     const auto anim{ m_foremanAnim };
     const auto core{ _enemy.CorePosition() + _translation };
-    Scene3D scene{ center, head, R, 0.04 * std::sin( anim * 0.4 ) };
+    Scene3D scene{ center, head, R, 0.04 * std::sin( anim * 0.4 ), m_lights.Around( center, R * 2 ) };
     const auto project{ [ & ]( const Vector3 & _point ) { return scene.ProjectModel( _point ); } };
 
     // the real exhaust anchors (see Rocket::RefreshGeometry), in the model space: x toward the head, in body radii
@@ -486,7 +480,7 @@ void SceneRenderer::_DrawForeman( const Enemy & _enemy, const NanoVGRenderer::Fr
         }
         _frame.StrokeCircle( core, r * 1.2, edge, 2.5 );
         _frame.FillCircle( core, r, { 0.04, 0.08, 0.12 } );
-        _frame.FillCircle( core, r * ( flashing ? 0.7 : 0.1 + open * ( 0.35 + pulse * 0.15 ) + ( warning ? 0.15 : 0 ) ), coreColor );
+        _frame.FillCircle( core, r * ( flashing ? 0.7 : 0.1 + open * ( 0.35 + pulse * 0.15 ) + ( warning ? 0.15 : 0 ) ), coreColor.Lit( armored ? 1.0 : 2.4 ) );
         // the thin technical rings around the core, counter-turning: visible while armored, faster as the vent warms up,
         // spinning wildly (and breathing, with energy rings collapsing into it) once the core is open
         m_foremanCoreSpin += 0.025 + open * 0.3 + ( warning ? 0.07 : 0.0 );
@@ -588,7 +582,7 @@ void SceneRenderer::_DrawSingularity( const World & _world, const NanoVGRenderer
                         continue;
                     const auto spot{ 0.5 + 0.5 * std::cos( a0 - anim * speed + k * 1.3 ) }; // the hot spots orbiting
                     const auto brightness{ 0.18 + 0.82 * spot * spot };
-                    _frame.Line( project( point( a0 ) ), project( point( a1 ) ), { color.r, color.g, color.b, brightness * ( 0.85 - layer * 0.35 ) }, 3.2 - layer * 1.6 );
+                    _frame.Line( project( point( a0 ) ), project( point( a1 ) ), Color_d{ color.r, color.g, color.b, brightness * ( 0.85 - layer * 0.35 ) }.Lit( 2 ), 3.2 - layer * 1.6 );
                 }
             }
         } };
@@ -640,7 +634,7 @@ void SceneRenderer::_DrawSingularity( const World & _world, const NanoVGRenderer
                 const auto from{ project( direction * ( horizon * 1.2 + segment * horizon * 1.9 ) ) };
                 const auto to{ project( direction * ( horizon * 1.2 + ( segment + 1 ) * horizon * 1.9 ) ) };
                 _frame.Line( from, to, { 0.55, 0.35, 1, 0.3 - segment * 0.06 }, 9 - segment * 2 );
-                _frame.Line( from, to, { 0.85, 0.7, 1, 0.65 - segment * 0.14 }, 3.5 - segment * 0.7 );
+                _frame.Line( from, to, Color_d{ 0.85, 0.7, 1, 0.65 - segment * 0.14 }.Lit( 2 ), 3.5 - segment * 0.7 );
             }
             for( int bead{ 0 }; bead < 3; bead++ ) {
                 const auto t{ std::fmod( anim * 0.35 + bead / 3.0, 1.0 ) };
@@ -678,40 +672,30 @@ void SceneRenderer::_DrawSingularity( const World & _world, const NanoVGRenderer
 }
 
 
-void SceneRenderer::Draw( const World & _world, const NanoVGRenderer::Frame & _frame )
+void SceneRenderer::_DrawEntities( const World & _world, const NanoVGRenderer::Frame & _frame, const Vector & _translation, const double _subTick )
 {
     const auto & ship{ _world.Ship() };
-    const Vector translation{ m_screenCenter - ship.position };
+    const auto & translation{ _translation };
 
-    // draw starfield, related to ship motion & solar wind:
-    DrawBackdrop( _world, _frame );
-
-    // draw particules:
-    for( const auto & particule : _world.Particules() )
-        if( _Visible( _world, particule.position, particule.width ) )
-            _frame.FillCircle( particule.position + translation, particule.width, particule.GetColor() );
-
-    // draw goodies:
+    // the halos of the goodies and the mines (their solids come later, see _AddModels):
     for( const auto & goody : _world.Goodies() )
-        if( _Visible( _world, goody.position, goody.dynamic.radius + 10 ) )
-            goody.Draw( _frame, translation );
+        if( _Visible( goody.position, goody.dynamic.radius + 10 ) )
+            m_items.DrawHalo( goody, _frame, goody.position + translation );
 
-    // draw mines:
     for( const auto & mine : _world.Mines() )
-        if( _Visible( _world, mine.position, mine.dynamic.radius + 10 ) )
-            mine.Draw( _frame, translation );
+        if( _Visible( mine.position, mine.dynamic.radius * 2.6 ) )
+            m_items.DrawHalo( mine, _frame, mine.position + translation );
 
-    // draw gravity mines (halo included in the culling extent):
     for( const auto & gravityMine : _world.GravityMines() )
-        if( _Visible( _world, gravityMine.position, GravityMine::pullRange * 0.6 ) )
-            gravityMine.Draw( _frame, translation );
+        if( _Visible( gravityMine.position, GravityMine::pullRange * 0.6 ) )
+            m_items.DrawHalo( gravityMine, _frame, gravityMine.position + translation );
 
     // singularity:
-    if( _world.SingularityActive() && _Visible( _world, _world.SingularityPosition(), 280 ) )
+    if( _world.SingularityActive() && _Visible( _world.SingularityPosition(), 280 ) )
         _DrawSingularity( _world, _frame, translation );
 
-    // decoy beacon: shiny pulsing white-hot core, orbiting sparkles and double sonar pings:
-    if( _world.DecoyActive() && _Visible( _world, _world.DecoyPosition(), 60 ) ) {
+    // decoy beacon: its glow and its double sonar pings:
+    if( _world.DecoyActive() && _Visible( _world.DecoyPosition(), 60 ) ) {
         const auto position{ _world.DecoyPosition() + translation };
         m_decoyPing += 0.035;
         const auto ping{ m_decoyPing - std::floor( m_decoyPing ) };
@@ -720,166 +704,607 @@ void SceneRenderer::Draw( const World & _world, const NanoVGRenderer::Frame & _f
         constexpr Color_d beaconColor{ 1, 0.72, 0.28 };
         _frame.GradientCircle( position, 46 + pulse * 10,
             { beaconColor.r, beaconColor.g, beaconColor.b, 0.4 + pulse * 0.2 }, { 1, 0.4, 0.1, 0 } );
-        _frame.FillCircle( position, 6.5 + pulse * 2, { 1, 0.95, 0.8 } );
-        _frame.StrokeCircle( position, 10 + pulse * 2, { beaconColor.r, beaconColor.g, beaconColor.b, 0.95 }, 2 );
-        for( int i{ 0 }; i < 4; i++ )
-            _frame.FillCircle( position + Vector::From( m_decoyPing * 4 + i * Maths::PiHalf, 16 ), 1.8, { 1, 0.9, 0.6, 0.85 } );
         _frame.StrokeCircle( position, 12 + ping * 34, { beaconColor.r, beaconColor.g, beaconColor.b, ( 1 - ping ) * 0.7 }, 2.5 );
         _frame.StrokeCircle( position, 12 + ping2 * 34, { beaconColor.r, beaconColor.g, beaconColor.b, ( 1 - ping2 ) * 0.45 }, 2 );
     }
 
     // draw enemies (no target designation once the ship is gone):
-    const Rocket * pTarget{ _world.ShipDestroyed() ? nullptr : _world.ClosestEnemy( ship.position ) };
+    const Rocket * pTarget{ m_targeting ? _world.ClosestEnemy( ship.position ) : nullptr };
     for( const auto & enemy : _world.Enemies() ) {
         if( pTarget == &enemy.rocket ) {
             // faint designation line toward the closest enemy:
-            _frame.Line( m_screenCenter, enemy.rocket.position + translation, { 0.1, 0.5, 1, 0.4 }, 0.75 );
+            _frame.Line( m_shipPlace, enemy.rocket.position + translation, { 0.1, 0.5, 1, 0.4 }, 0.75 );
             const auto vector{ enemy.rocket.position - ship.position };
             const auto shipLengths{ static_cast< int >( vector.Distance() / ( ship.dynamic.boundingBoxRadius * 2 ) ) };
             if( shipLengths >= 15 ) { // below that the target is close enough, no pointer needed
                 // chevron pointer orbiting the ship, with the distance in ship lengths:
                 constexpr Color_d accent{ 0.35, 0.65, 1 };
                 const auto angle{ vector.Orientation() };
-                const auto tip{ m_screenCenter + Vector::From( angle, ship.dynamic.boundingBoxRadius + 46 ) };
-                const auto wingA{ m_screenCenter + Vector::From( angle + 0.35, ship.dynamic.boundingBoxRadius + 32 ) };
-                const auto wingB{ m_screenCenter + Vector::From( angle - 0.35, ship.dynamic.boundingBoxRadius + 32 ) };
+                const auto tip{ m_shipPlace + Vector::From( angle, ship.dynamic.boundingBoxRadius + 46 ) };
+                const auto wingA{ m_shipPlace + Vector::From( angle + 0.35, ship.dynamic.boundingBoxRadius + 32 ) };
+                const auto wingB{ m_shipPlace + Vector::From( angle - 0.35, ship.dynamic.boundingBoxRadius + 32 ) };
                 _frame.Line( wingA, tip, { accent.r, accent.g, accent.b, 0.9 }, 2 );
                 _frame.Line( wingB, tip, { accent.r, accent.g, accent.b, 0.9 }, 2 );
-                _frame.Text( m_screenCenter + Vector::From( angle, ship.dynamic.boundingBoxRadius + 66 ), "sourceCodePro", 13,
+                _frame.Text( m_shipPlace + Vector::From( angle, ship.dynamic.boundingBoxRadius + 66 ), "sourceCodePro", 13,
                     std::to_string( shipLengths ), { 0.5, 0.8, 1, 0.85 }, NanoVGRenderer::Frame::eTextAlign::center );
             }
         }
         // nozzle and flames extend beyond the bounding box, keep a comfortable margin (the foreman: its bore head, and the glow of its flashing core):
-        if( _Visible( _world, enemy.rocket.position, enemy.type == Enemy::eType::warden ? Enemy::pylonOrbit * 1.5 : ( enemy.type == Enemy::eType::foreman ? enemy.rocket.dynamic.bodyRadius * 3 : enemy.rocket.dynamic.boundingBoxRadius + Enemy::coreRadius * 4 ) ) ) {
+        if( _Visible( enemy.rocket.position, enemy.type == Enemy::eType::warden ? Enemy::pylonOrbit * 1.5 : ( enemy.type == Enemy::eType::foreman ? enemy.rocket.dynamic.bodyRadius * 3 : enemy.rocket.dynamic.boundingBoxRadius + Enemy::coreRadius * 4 ) ) ) {
             if( enemy.type == Enemy::eType::foreman )
                 _DrawForeman( enemy, _frame, translation );
             else if( enemy.type == Enemy::eType::warden )
                 _DrawWarden( enemy, _frame, translation );
-            else
-                enemy.rocket.Draw( _frame, translation );
         }
     }
 
-    // draw lasers:
-    for( const auto & laser : _world.Lasers() )
-        if( _Visible( _world, laser.position, 55 ) )
-            laser.Draw( _frame, translation );
-
-    // draw missiles:
-    for( const auto & missile : _world.Missiles() )
-        if( _Visible( _world, missile.rocket.position, missile.rocket.dynamic.boundingBoxRadius + 60 ) )
-            missile.rocket.Draw( _frame, translation );
-
-    // draw sniper slugs: long hot tracers with a white-hot head, unmissable:
-    for( const auto & slug : _world.Slugs() )
-        if( _Visible( _world, slug.position, 50 ) ) {
-            const auto head{ slug.position + translation };
-            _frame.GradientCircle( head, 24, { 1, 0.55, 0.25, 0.45 }, { 1, 0.3, 0.1, 0 } );
-            _frame.Line( head - slug.momentum * 2.5, head, { 1, 0.45, 0.2, 0.9 }, 5 ); // hot trail
-            _frame.Line( head - slug.momentum, head, { 1, 0.9, 0.7 }, 2.5 ); // white-hot core
-            _frame.FillCircle( head, 3, { 1, 0.85, 0.6 } );
-        }
-
-    // draw attractors:
-    _DrawAttractors( _world, _frame, translation );
+    // what is left of a boss:
+    if( const auto * wreck{ _world.BossWreck() }; wreck != nullptr && _Visible( wreck->boss.rocket.position, 400 ) )
+        _DrawWreck( *wreck, _frame, translation + wreck->boss.rocket.momentum * _subTick );
 
     // blast shockwaves: an initial flash, a thick expanding leading ring and a
     // fainter trailing echo:
-    for( const auto & blast : _world.Blasts() ) {
-        if( !_Visible( _world, blast.position, blast.radius ) )
-            continue;
-        const auto position{ blast.position + translation };
-        const auto age{ static_cast< double >( blast.age ) / World::Blast::maxAge };
-        const auto expansion{ 1 - ( 1 - age ) * ( 1 - age ) };
-        const auto ringRadius{ blast.radius * expansion };
-        const auto fade{ std::pow( 1 - age, 1.2 ) };
-        if( age < 0.35 ) // detonation flash filling the zone:
-            _frame.GradientCircle( position, ringRadius,
-                { blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, ( 0.35 - age ) * 2.2 },
-                { blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, 0 } );
-        _frame.StrokeCircle( position, ringRadius,
-            { blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, fade * 0.9 }, 2.5 + fade * 4 );
-        _frame.StrokeCircle( position, ringRadius * 0.7,
-            { blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, fade * 0.4 }, 1.5 + fade * 2 );
+    {
+        const auto composition{ _frame.SetComposition( NanoVGRenderer::Frame::Composition::eType::add ) };
+        for( const auto & blast : _world.Blasts() ) {
+            if( !_Visible( blast.position, blast.radius ) )
+                continue;
+            const auto position{ blast.position + translation };
+            const auto age{ std::min( ( blast.age + _subTick ) / World::Blast::maxAge, 1.0 ) };
+            const auto expansion{ 1 - ( 1 - age ) * ( 1 - age ) };
+            const auto ringRadius{ blast.radius * expansion };
+            const auto fade{ std::pow( 1 - age, 1.2 ) };
+            if( age < 0.35 ) // detonation flash filling the zone:
+                _frame.GradientCircle( position, ringRadius,
+                    { blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, ( 0.35 - age ) * 1.5 },
+                    { blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, 0 } );
+            _frame.StrokeCircle( position, ringRadius,
+                Color_d{ blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, fade * 0.8 }.Lit( 1.6 ), 1.5 + fade * 3 );
+            _frame.StrokeCircle( position, ringRadius * 0.7,
+                { blast.ringColor.r, blast.ringColor.g, blast.ringColor.b, fade * 0.4 }, 1.5 + fade * 2 );
+        }
     }
 
-    // plasma shield, with an energy glow:
-    const auto plasmaShieldSin{ std::sin( _world.PlasmaShieldRamp() * Maths::Pi ) };
-    const auto plasmaShieldColor{ Color_d{ 0.5, 1, 0.75 } * plasmaShieldSin };
-    if( _world.PlasmaShieldActive() ) {
-        _frame.GradientCircle( m_screenCenter, _world.PlasmaShieldRadius() * 1.5,
-            { 0.3, 1, 0.6, 0.16 * plasmaShieldSin }, { 0.1, 0.6, 0.3, 0 } );
-        _frame.StrokeCircle( m_screenCenter, _world.PlasmaShieldRadius(), plasmaShieldColor, 2 * plasmaShieldSin );
-    }
-
-    // draw ship:
-    if( !_world.ShipDestroyed() )
-        ship.Draw( _frame, translation );
-
-    // turret bonus, a mini-ship orbiting the main one:
-    if( !_world.ShipDestroyed() && _world.TurretActive() ) {
-        const auto position{ _world.TurretPosition() + translation };
-        const auto orientation{ _world.TurretOrientation() };
-        _frame.GradientCircle( position, 22, { 0.4, 0.7, 1, 0.35 }, { 0.2, 0.4, 1, 0 } ); // glow
-        _frame.FillCircle( position, 6, { 0.05, 0.12, 0.2 } );
-        _frame.StrokeCircle( position, 6, { 0.5, 0.75, 1 }, 2 );
-        _frame.Line( position + Vector::From( orientation, 5 ), position + Vector::From( orientation, 13 ), { 1, 0.45, 0.55 }, 2.5 ); // barrel toward the target
-        _frame.FillCircle( position, 2, { 0.7, 0.9, 1 } );
-    }
-
-    // plasma shield reflection:
-    if( _world.PlasmaShieldActive() )
-        _frame.Reflect( m_screenCenter, _world.PlasmaShieldRadius(), plasmaShieldColor, 0.4, m_plasmaShieldReflectAnimation += 0.3 );
+    // glow of the turret:
+    if( m_shipVisible && _world.TurretActive() )
+        _frame.GradientCircle( _world.TurretPosition() - m_ship.position + m_shipPlace, 24, { 0.4, 0.7, 1, 0.35 }, { 0.2, 0.4, 1, 0 } );
 }
 
 
-void SceneRenderer::_DrawAttractors( const World & _world, const NanoVGRenderer::Frame & _frame, const Vector & _translation )
+void SceneRenderer::_AddModels( const World & _world, const Effects & _effects, MeshBatch & _meshes, const Vector & _translation, const double _subTick )
 {
+    const auto lights{ [ & ]( const Vector & _position, const double _extent ) {
+            auto around{ m_lights.Around( _position, _extent ) };
+            for( auto & light : around )
+                if( ( light.position - _position ).DistanceSquared() < 4 ) // the glow it spreads around does not wash itself out
+                    light.color = light.color * 0.3;
+            return around;
+        } };
+    // what was destroyed, under everything alive:
+    for( const auto & piece : _effects.Remains().Pieces() )
+        if( const auto position{ piece.position + piece.momentum * _subTick + _translation }; _Visible( piece.position, piece.extent * 1.6 ) )
+            _meshes.Add( piece.mesh, Wreckage::PoseOf( piece, position ), m_lights.Around( position, piece.extent ), Wreckage::PaintsOf( piece ), Wreckage::TintOf( piece ) );
+
+    for( const auto & goody : _world.Goodies() )
+        if( const auto position{ goody.position + _translation }; _Visible( goody.position, goody.dynamic.radius * 1.6 ) )
+            m_items.Draw( goody, position, _meshes, lights( position, goody.dynamic.radius ) );
+    for( const auto & mine : _world.Mines() )
+        if( const auto position{ mine.position + _translation }; _Visible( mine.position, mine.dynamic.radius + 6 ) )
+            m_items.Draw( mine, position, _meshes, lights( position, mine.dynamic.radius ) );
+    for( const auto & gravityMine : _world.GravityMines() )
+        if( const auto position{ gravityMine.position + _translation }; _Visible( gravityMine.position, gravityMine.dynamic.radius * 2 ) )
+            m_items.Draw( gravityMine, position, _meshes, lights( position, gravityMine.dynamic.radius ) );
+    if( _world.DecoyActive() && _Visible( _world.DecoyPosition(), 30 ) )
+        m_items.DrawDecoy( _world.DecoyPosition() + _translation, m_decoyPing, _meshes, lights( _world.DecoyPosition() + _translation, 14 ) );
+
+    const auto hull{ [ & ]( const Rocket & _rocket, const Hulls::eKind _kind ) {
+            const auto radius{ _rocket.dynamic.boundingBoxRadius };
+            if( !_Visible( _rocket.position, radius * 3 ) )
+                return;
+            const auto position{ _rocket.position + _rocket.momentum * _subTick + _translation };
+            m_hulls.Draw( _rocket, _kind, 1, position, _meshes, lights( position, radius ) );
+        } };
+    for( const auto & enemy : _world.Enemies() )
+        if( !enemy.IsBoss() )
+            hull( enemy.rocket, Hulls::KindOf( static_cast< int >( enemy.type ) ) );
+    for( const auto & missile : _world.Missiles() )
+        hull( missile.rocket, Hulls::eKind::missile );
+    if( !m_shipVisible )
+        return;
+    m_hulls.Draw( m_ship, Hulls::eKind::ship, _world.LaserBeams(), m_shipPlace, _meshes, lights( m_shipPlace, m_ship.dynamic.boundingBoxRadius ) );
+    if( _world.TurretActive() ) {
+        const auto position{ _world.TurretPosition() - m_ship.position + m_shipPlace }; // it goes where the ship goes
+        m_items.DrawTurret( position, _world.TurretOrientation(), _meshes, lights( position, 8 ) );
+    }
+}
+
+
+void SceneRenderer::DrawShowcase( const World & _world, Graphics & _graphics, const Vector & _center, const double _scale, const double _toFlight )
+{
+    // on a turntable, between two studio lights, until it turns to its heading and leaves:
+    m_showcaseAngle += 0.006 * ( 1 - _toFlight );
+    auto ship{ _world.Ship() };
+    ship.engine.thrust = ship.engine.power * ( 0.35 + 0.65 * _toFlight );
+    const auto turn{ std::remainder( ship.orientation + Maths::Pi - m_showcaseAngle, Maths::Pi2 ) };
+    const auto angle{ m_showcaseAngle + turn * _toFlight };
+    const auto roll{ 0.22 * std::sin( m_showcaseAngle * 2.3 ) * ( 1 - _toFlight ) - 0.45 * std::sin( _toFlight * Maths::Pi ) * ( turn > 0 ? 1 : -1 ) };
+    const auto flame{ 1 + 2.2 * _toFlight * _toFlight };
+    const std::vector< LightField::Light > lights{ { _center + Vector{ -260, -120 }, { 0.32, 0.42, 0.60 }, 640, 150 }, { _center + Vector{ 280, 90 }, { 0.62, 0.32, 0.15 }, 560, 70 } };
+    auto & sprites{ _graphics.Sprites() };
+    sprites.Light( SpriteBatch::eShape::glow, _center, { 230, 150 }, 0, { 0.10, 0.22, 0.42 }, 0.8 );
+    for( const auto & nozzle : Hulls::MainNozzles( ship, Hulls::eKind::ship ) ) {
+        // the nozzles are given for the real heading of the ship:
+        const auto place{ _center + Vector::From( nozzle.offset.Orientation() - ship.orientation + angle + Maths::Pi, nozzle.offset.Distance() * _scale ) };
+        sprites.Light( SpriteBatch::eShape::glow, place + Vector::From( angle + Maths::Pi, nozzle.radius * _scale * flame ), { nozzle.radius * _scale * 2.4 * flame, nozzle.radius * _scale * 1.1 }, angle, { 0.35, 0.6, 1 }, 0.9 );
+    }
+    sprites.Flush( _graphics.Screen() );
+    m_hulls.DrawAt( ship, Hulls::eKind::ship, _world.LaserBeams(), MeshBatch::Pose::Flying( _center, angle, roll, _scale ), _graphics.Meshes(), lights );
+    _graphics.Meshes().Flush( _graphics.Screen() );
+}
+
+
+void SceneRenderer::_DrawWreck( const World::Wreck & _wreck, const NanoVGRenderer::Frame & _frame, const Vector & _translation )
+{
+    // the boss as it was, coming apart: shaken harder and harder, flashing, everything open
+    auto boss{ _wreck.boss };
+    boss.boss.coreFlash = ( _wreck.age / 4 ) % 4 == 0 ? 1 : 0;
+    boss.boss.vent = 2;
+    boss.boss.phase = 2;
+    const auto shake{ 1 + 9 * _wreck.Progress() * _wreck.Progress() };
+    const Vector jolt{ std::sin( _wreck.age * 2.9 ) * shake, std::sin( _wreck.age * 3.7 + 1 ) * shake };
+    if( boss.type == Enemy::eType::warden )
+        _DrawWarden( boss, _frame, _translation + jolt );
+    else
+        _DrawForeman( boss, _frame, _translation + jolt );
+}
+
+
+SceneRenderer::Mood SceneRenderer::_MoodOf( const World & _world )
+{
+    // stage 1: deep space, cold and blue; stage 2: the glare of the planet, warm; free play: the wild belt. A boss takes the place over
+    const auto & stage{ _world.Stage() };
+    if( stage.Phase() == StageDirector::ePhase::freePlay )
+        return { { { 0.02, 0.055, 0.075 }, { 0.03, 0.17, 0.16 }, { 0.24, 0.08, 0.27 }, { 0.80, 0.95, 1 }, 0.10, 0.20 }, { 0.02, 0.07, 0.09 }, { 0.98, 1.02, 1.02 } };
+    if( const auto * boss{ _world.Boss() != nullptr ? _world.Boss() : ( _world.BossWreck() != nullptr ? &_world.BossWreck()->boss : nullptr ) } ) {
+        if( boss->type == Enemy::eType::warden )
+            return { { { 0.045, 0.02, 0.10 }, { 0.17, 0.07, 0.30 }, { 0.05, 0.16, 0.34 }, { 0.85, 0.80, 1 }, 0.12, 0.16 }, { 0.06, 0.03, 0.12 }, { 1, 0.98, 1.05 } };
+        return { { { 0.055, 0.025, 0.03 }, { 0.26, 0.09, 0.045 }, { 0.30, 0.17, 0.05 }, { 1, 0.80, 0.62 }, 0.16, 0.22 }, { 0.09, 0.04, 0.03 }, { 1.05, 0.99, 0.94 } };
+    }
+    if( stage.StageNumber() >= 2 )
+        return { { { 0.05, 0.035, 0.045 }, { 0.22, 0.12, 0.075 }, { 0.04, 0.18, 0.23 }, { 1, 0.86, 0.66 }, 0.30, 0.30 }, { 0.03, 0.05, 0.08 }, { 1.05, 1, 0.94 } };
+    return { { { 0.018, 0.035, 0.085 }, { 0.035, 0.11, 0.22 }, { 0.20, 0.06, 0.22 }, { 0.82, 0.91, 1 }, 0.11, 0.18 }, { 0.02, 0.05, 0.10 }, { 0.98, 1, 1.04 } };
+}
+
+
+void SceneRenderer::_UpdateMood( const World & _world )
+{
+    const auto target{ _MoodOf( _world ) };
+    if( !m_mood ) {
+        m_mood = target;
+        return;
+    }
+    const auto blend{ []( auto & _value, const auto & _target ) {
+            if constexpr( std::is_same_v< std::remove_cvref_t< decltype( _value ) >, double > )
+                _value += ( _target - _value ) * 0.012;
+            else
+                _value = { _value.r + ( _target.r - _value.r ) * 0.012, _value.g + ( _target.g - _value.g ) * 0.012, _value.b + ( _target.b - _value.b ) * 0.012 };
+        } };
+    blend( m_mood->backdrop.gasDeep, target.backdrop.gasDeep );
+    blend( m_mood->backdrop.gasBody, target.backdrop.gasBody );
+    blend( m_mood->backdrop.gasVeil, target.backdrop.gasVeil );
+    blend( m_mood->backdrop.sun, target.backdrop.sun );
+    blend( m_mood->backdrop.glare, target.backdrop.glare );
+    blend( m_mood->backdrop.shafts, target.backdrop.shafts );
+    blend( m_mood->shadows, target.shadows );
+    blend( m_mood->highlights, target.highlights );
+}
+
+
+void SceneRenderer::_DrawBackground( const World & _world, Graphics & _graphics, const Vector & _travel, const Vector & _motion, const Shot & _shot, const bool _scenery )
+{
+    const auto closeness{ std::pow( _shot.zoom, 0.35 ) / _shot.zoom }; // the camera moves toward the ship, the sky stays far away
+    m_sceneryView = { m_screen, _travel, closeness, m_screen * ( _shot.zoom * closeness ), _scenery ? std::clamp( 1 - 1.4 * _shot.speed, 0.0, 1.0 ) : 0, m_seconds, m_place, m_mood->backdrop.gasBody };
+    const auto landmark{ Scenery::Planet( m_sceneryView ) };
+    const Backdrop::Scene scene{ m_screen, _travel, m_seconds, closeness, m_heading, _shot.speed, landmark, m_mood->backdrop, m_lights, m_planets };
+    const auto & backdrop{ _graphics.GetBackdrop() };
+    backdrop.PrepareGas( scene );
+    _graphics.GetPostProcess().BeginBackground();
+    backdrop.DrawGas();
+    m_starField.SetDensity( _world.Stage().StarDensity() );
+    if( _shot.tunnel < 1 )
+        m_starField.Draw( _graphics.Sprites(), _motion + m_heading * ( 700 * _shot.speed * _shot.speed ), m_seconds,
+            { m_screenCenter, closeness, ( 1 + 4 * _shot.speed ) * ( 1 - _shot.tunnel ), landmark.position, landmark.presence > 0.5 ? landmark.radius * 0.985 : 0 } );
+    _graphics.Sprites().Flush( m_screen );
+    m_scenery.DrawFar( m_sceneryView, m_lights, _graphics.Meshes(), _graphics.Sprites() );
+    backdrop.DrawPlanets( scene );
+}
+
+
+void SceneRenderer::DrawBackdrop( const World & _world, Graphics & _graphics, const Foreground & _foreground )
+{
+    m_seconds += 1.0 / 60;
+    _UpdateMood( _world );
+    m_planets.clear();
+    m_screen = _graphics.Screen();
+    m_screenCenter = m_shipPlace = m_screen * 0.5;
+    m_place = _world.Stage().Progress();
+    m_lights.Clear( m_screen );
+    _DrawBackground( _world, _graphics, _world.Ship().position + m_journey + Vector{ m_seconds * 14, m_seconds * 5 }, _world.Ship().momentum * 2, {}, !_foreground ); // drifting slowly
+    const auto & postProcess{ _graphics.GetPostProcess() };
+    postProcess.BeginScene( _graphics.Screen(), {} );
+    if( _foreground )
+        _foreground( _graphics.CreateFrame() );
+    PostProcess::Look look;
+    look.screen = _graphics.Screen();
+    look.seconds = m_seconds;
+    look.aberration = 0.0008;
+    look.shadows = m_mood->shadows;
+    look.highlights = m_mood->highlights;
+    postProcess.Finish( look, _graphics.Physical() );
+}
+
+
+void SceneRenderer::Arrive( const World & _world )
+{
+    m_journey += Vector::From( _world.Ship().orientation + Maths::Pi, 9000 );
+    m_mood.reset();
+    m_place = _world.Stage().Progress();
+}
+
+
+void SceneRenderer::Draw( const World & _world, const Effects & _effects, Graphics & _graphics, const Moment & _moment, const Shot & _shot )
+{
+    m_seconds += _moment.pace / 60;
+    _UpdateMood( _world );
+    _graphics.SetZoom( _shot.zoom );
+    m_screen = _graphics.Screen();
+    m_screenCenter = m_screen * 0.5;
+    { // the flames and the alarms of the ship keep blinking from one frame to the next:
+        const auto last{ m_ship };
+        m_ship = _world.Ship();
+        m_ship.shieldBlink = last.shieldBlink;
+        m_ship.propellantBlink = last.propellantBlink;
+        m_ship.engine.burster = last.engine.burster;
+        m_ship.rotator.burster = last.rotator.burster;
+    }
+    m_ship.engine.thrust = std::max( m_ship.engine.thrust, m_ship.engine.power * _shot.thrust );
+    m_shipVisible = _shot.ship && !_world.ShipDestroyed();
+    m_heading = Vector::From( m_ship.orientation + Maths::Pi, 1 );
+    m_targeting = m_shipVisible && _shot.zoom == 1;
+    if( m_place < 0 )
+        m_place = _world.Stage().Progress();
+    // in slow motion the picture goes on between two ticks, everything moving along its momentum:
+    m_camera = m_ship.position + m_ship.momentum * _moment.subTick + _shot.offset + m_heading * _shot.travel;
+    m_shipPlace = m_screenCenter - _shot.offset;
+    const Vector translation{ m_screenCenter - m_camera };
+    // the camera moving by itself is seen on the stars too, unless it is a cut:
+    const auto pan{ _shot.offset - m_lastOffset };
+    m_lastOffset = _shot.offset;
+    const auto motion{ m_ship.momentum * ( 2 * _moment.pace ) + ( pan.Distance() < 90 ? pan * 2 : Vector{} ) };
+    const auto & screen{ m_screen };
+    auto & sprites{ _graphics.Sprites() };
+    const auto & postProcess{ _graphics.GetPostProcess() };
+
+    if( _shot.tunnel > 0.5 ) // nothing can be told apart at this speed
+        m_planets.clear();
+    else
+        _CollectPlanets( _world, translation );
+    _GatherLights( _world, _effects, translation, _moment.subTick );
+    _DrawBackground( _world, _graphics, m_camera + m_journey, motion, _shot, true );
+
+    // the singularity bends the universe behind it, more and more:
+    PostProcess::Lens lens;
+    if( _world.SingularityActive() )
+        lens = { _world.SingularityPosition() + translation, 34 * std::min( _world.SingularityProgress() * 8, 1.0 ) * ( 1 + 0.9 * _world.SingularityProgress() ) };
+    postProcess.BeginScene( screen, lens );
+    if( _shot.tunnel > 0 )
+        _AddTunnel( sprites, _shot );
+
+    _AddSmoke( _world, _effects, sprites, translation, _moment.subTick );
+    for( const auto & enemy : _world.Enemies() )
+        if( !enemy.IsBoss() && _Visible( enemy.rocket.position, enemy.rocket.dynamic.boundingBoxRadius + 160 ) )
+            _AddPlumes( enemy.rocket, Hulls::KindOf( static_cast< int >( enemy.type ) ), sprites, translation + enemy.rocket.momentum * _moment.subTick );
+    for( const auto & missile : _world.Missiles() )
+        if( _Visible( missile.rocket.position, missile.rocket.dynamic.boundingBoxRadius + 120 ) )
+            _AddPlumes( missile.rocket, Hulls::eKind::missile, sprites, translation + missile.rocket.momentum * _moment.subTick );
+    if( m_shipVisible )
+        _AddPlumes( m_ship, Hulls::eKind::ship, sprites, m_shipPlace - m_ship.position );
+    sprites.Flush( screen );
+
+    _DrawEntities( _world, _graphics.CreateFrame(), translation, _moment.subTick );
+    _AddModels( _world, _effects, _graphics.Meshes(), translation, _moment.subTick );
+    _graphics.Meshes().Flush( screen );
+    m_items.DrawLetters( _graphics.CreateFrame() );
+
+    if( _effects.ShieldPresence() > 0.02 && m_shipVisible )
+        _graphics.GetEnergyShield().Draw( screen, m_shipPlace, 100, _world.PlasmaShieldActive() ? _world.PlasmaShieldRadius() / 100 : -1, _effects.ShieldPresence(), m_seconds, _effects.ShieldRipples( _moment.subTick ) );
+
+    m_scenery.AddNear( m_sceneryView, sprites );
+    _AddBeams( _world, _effects, sprites, translation, _moment.subTick ); // over the rocks passing in front of the lens: what is dangerous is always seen
+    sprites.Flush( screen );
+
+    postProcess.Finish( _Look( _world, _effects, translation, _moment.subTick, _shot ), _graphics.Physical() );
+    _graphics.SetZoom( 1 ); // what comes on top of the picture does not move with the camera
+}
+
+
+void SceneRenderer::_AddTunnel( SpriteBatch & _sprites, const Shot & _shot ) const
+{
+    // the stars are lines, rushing past the ship: every one has its lane, its depth (the closest are the longest, the fastest and the thickest), its phase
+    using eShape = SpriteBatch::eShape;
+    const auto hash{ []( const double _a, const double _b ) { const auto v{ std::sin( _a * 12.9898 + _b * 78.233 ) * 43758.5453 }; return v - std::floor( v ); } };
+    const Vector across{ -m_heading.v, m_heading.u };
+    const auto angle{ m_heading.Orientation() };
+    const auto reach{ m_screen.Distance() * 0.5 };
+    constexpr int lanes{ 260 };
+    for( int i{ 0 }; i < lanes; i++ ) {
+        const auto depth{ hash( i, 1 ) * hash( i, 1 ) }; // mostly far ones
+        const auto side{ ( hash( i, 2 ) * 2 - 1 ) * reach };
+        const auto half{ 60 + 330 * depth };
+        const auto length{ ( reach + half ) * 2 };
+        const auto phase{ hash( i, 3 ) + m_seconds * ( 1500 + 5200 * depth ) / length };
+        const auto place{ m_shipPlace + across * side + m_heading * ( length * ( 0.5 - ( phase - std::floor( phase ) ) ) ) };
+        const auto hue{ hash( i, 4 ) };
+        const Color_d color{ hue < 0.55 ? Color_d{ 0.42, 0.68, 1 } : ( hue < 0.85 ? Color_d{ 0.80, 0.90, 1 } : Color_d{ 0.72, 0.48, 1 } ) };
+        const auto clear{ std::clamp( ( std::abs( side ) - 20 ) / 60, 0.0, 1.0 ) }; // the ship itself stays readable
+        _sprites.Light( eShape::beam, place, { half, 0.9 + 2.6 * depth }, angle, color, ( 0.25 + 1.15 * depth ) * _shot.tunnel * ( 0.25 + 0.75 * clear ) );
+    }
+    // the light piling up in front of the ship, and its wake:
+    const auto radius{ m_ship.dynamic.boundingBoxRadius };
+    _sprites.Light( eShape::glow, m_shipPlace + m_heading * ( radius * 1.9 ), { radius * 1.3, radius * 3.2 }, angle, { 0.45, 0.72, 1 }, 0.9 * _shot.tunnel );
+    for( const auto side : { -1.0, 1.0 } )
+        _sprites.Light( eShape::beam, m_shipPlace + m_heading * ( radius * 0.2 ) + across * ( side * radius * 2.1 ), { radius * 3.2, 3.5 }, angle - side * 0.42, { 0.45, 0.72, 1 }, 1.1 * _shot.tunnel );
+    _sprites.Light( eShape::beam, m_shipPlace - m_heading * ( reach * 0.55 ), { reach * 0.6, radius * 0.9 }, angle, { 0.32, 0.55, 1 }, 0.8 * _shot.tunnel );
+}
+
+
+void SceneRenderer::_CollectPlanets( const World & _world, const Vector & _translation )
+{
+    // the attractors whose body or pull reaches the screen; the grid query only visits the cells around the view instead of the whole field:
+    m_planets.clear();
     const auto & ship{ _world.Ship() };
     const auto & attractors{ _world.Attractors() };
-
-    // collect the attractors whose body or halo intersects the screen; the grid query
-    // only visits the cells around the view instead of the whole field:
-    m_visibleAttractors.clear();
-    const Vector viewMin{ ship.position - m_screenCenter };
-    const Vector viewMax{ ship.position + m_screenCenter };
-    attractors.ForEachInRect( viewMin, viewMax, attractors.MaxRadius() * haloRadiusFactor,
+    attractors.ForEachInRect( m_camera - m_screenCenter, m_camera + m_screenCenter, attractors.MaxRadius() * haloRadiusFactor,
         [ & ]( const int, const Attractor & _attractor ){
-            const auto haloRadius{ _attractor.radius * haloRadiusFactor };
-            const bool haloVisible{ _Visible( _world, _attractor.position, haloRadius ) };
-            const bool bodyVisible{ _Visible( _world, _attractor.position, _attractor.radius + 6 ) };
-            if( !haloVisible && !bodyVisible )
+            if( !_Visible( _attractor.position, _attractor.radius * haloRadiusFactor ) )
                 return;
-            // color depends of distance with ship:
+            // its atmosphere lights up as it takes hold of the ship:
             const auto distance{ ( _attractor.position - ship.position ).Distance() };
-            const auto mass{ _attractor.mass * ship.dynamic.totalMass };
-            const double maxDistance{ AttractorField::distanceThreshold * mass };
-            std::array< double, 3 > colors{};
-            for( int i{ 0 }; i < 3; i++ ) {
-                const auto currMaxDistance{ maxDistance / ( i + 1 ) };
-                colors.at( i ) = distance < currMaxDistance ? std::pow( 1 - ( distance / currMaxDistance ), 2 ) : 0;
-            }
-            const auto intensity{ distance < maxDistance ? ( 1 - std::pow( distance / maxDistance, 2 ) ) : 0 };
-            m_visibleAttractors.emplace_back( VisibleAttractor{
-                _attractor.position + _translation,
-                _attractor.radius,
-                Color_d{ colors.at( 2 ), colors.at( 1 ), colors.at( 0 ) },
-                intensity,
-                bodyVisible,
-                haloVisible } );
+            const double maxDistance{ AttractorField::distanceThreshold * _attractor.mass * ship.dynamic.totalMass };
+            const auto pull{ distance < maxDistance ? 1 - std::pow( distance / maxDistance, 2 ) : 0 };
+            const auto seed{ std::sin( _attractor.position.u * 0.0129 + _attractor.position.v * 0.0782 ) * 437.58 };
+            m_planets.emplace_back( Backdrop::Planet{ _attractor.position + _translation, _attractor.radius, std::pow( pull, 1.5 ),
+                std::clamp( 1 - _attractor.shield / ( 10 * _attractor.mass ), 0.0, 1.0 ), seed - std::floor( seed ) } );
         } );
+}
 
-    // halos first (single additive composition scope), bodies on top:
-    {
-        const auto composition{ _frame.SetComposition( NanoVGRenderer::Frame::Composition::eType::add ) };
-        for( const auto & attractor : m_visibleAttractors )
-            if( attractor.haloVisible )
-                _frame.GradientCircle( attractor.position, attractor.radius * haloRadiusFactor,
-                    Color_d{ 0.01, 0.175, 0.2, attractor.intensity * 0.5 + 0.5 }, Color_d{ 0, 0.05, 0.1, 0 } );
+
+void SceneRenderer::_GatherLights( const World & _world, const Effects & _effects, const Vector & _translation, const double _subTick )
+{
+    m_lights.Clear( m_screen );
+    for( const auto & planet : m_planets )
+        m_lights.AddOccluder( planet.position, planet.radius );
+
+    // what explodes:
+    for( const auto & flash : _effects.Flashes() ) {
+        const auto t{ std::min( ( flash.age + _subTick ) / flash.life, 1.0 ) };
+        m_lights.Add( flash.position + _translation, flash.color, flash.intensity * ( 1 - t ) * ( 1 - t ), flash.radius, flash.intensity < 1 ? 70 : 0, 90 );
     }
-    for( const auto & attractor : m_visibleAttractors )
-        if( attractor.bodyVisible ) {
-            _frame.FillCircle( attractor.position, attractor.radius, attractor.bodyColor, false );
-            _frame.StrokeCircle( attractor.position, attractor.radius, Color_d{ 0.25, 0.5, 1 }, attractor.intensity * 5.5 + 0.5 );
+    // what shoots:
+    for( const auto & laser : _world.Lasers() )
+        if( _Visible( laser.position, 200 ) ) {
+            const auto life{ 1 - static_cast< double >( laser.lifeSpan ) / Laser::maxLifeSpan };
+            m_lights.Add( laser.position + laser.momentum * ( 0.5 + _subTick ) + _translation, { 0.45, 1, 0.35 }, 0.55 * life, 190, 110 );
         }
+    for( const auto & slug : _world.Slugs() )
+        m_lights.Add( slug.position + slug.momentum * _subTick + _translation, { 1, 0.45, 0.15 }, 1.1, 230, 40 );
+    // what flies:
+    const auto engine{ [ & ]( const Rocket & _rocket, const Color_d & _color, const double _intensity, const double _radius ) {
+            const auto ratio{ std::clamp( _rocket.engine.thrust / _rocket.engine.power, 0.0, 1.0 ) };
+            m_lights.Add( _rocket.position + _rocket.momentum * _subTick + _translation + Vector::From( _rocket.orientation, _rocket.dynamic.boundingBoxRadius + 12 ), _color, _intensity * ratio, _radius, 30, 40 );
+        } };
+    for( const auto & missile : _world.Missiles() )
+        if( missile.lifeSpan == 0 )
+            engine( missile.rocket, missile.targetShip ? Color_d{ 1, 0.35, 0.25 } : Color_d{ 0.4, 0.65, 1 }, 0.6, 170 );
+    for( const auto & enemy : _world.Enemies() ) {
+        const auto position{ enemy.rocket.position + _translation };
+        if( enemy.type == Enemy::eType::warden ) {
+            const auto exposed{ enemy.PylonsAlive() == 0 };
+            m_lights.Add( position, exposed ? Color_d{ 1, 0.4, 0.7 } : Color_d{ 0.6, 0.4, 1 }, exposed ? 1.7 : 0.8, 620, 0, 260 );
+            for( int i{ 0 }; i < Enemy::pylonCount; i++ )
+                if( enemy.PylonAlive( i ) )
+                    m_lights.Add( enemy.PylonPosition( i ) + _translation, { 0.5, 0.75, 1 }, enemy.boss.pylonFlash.at( static_cast< size_t >( i ) ) > 0 ? 1.8 : 0.8, 300, 0, 90 );
+        }
+        else if( enemy.type == Enemy::eType::foreman ) {
+            const auto open{ enemy.boss.vent == 2 }, warning{ enemy.boss.vent == 1 };
+            m_lights.Add( enemy.CorePosition() + _translation, open ? Color_d{ 0.3, 0.9, 1 } : Color_d{ 1, 0.55, 0.15 }, open ? 2.2 : ( warning ? 1.3 : 0.25 ), open ? 620 : 420, 0, 60 );
+            m_lights.Add( position, { 1, 0.45, 0.12 }, 0.16 + 0.22 * enemy.boss.phase, 420, 0, 200 );
+        }
+        else
+            engine( enemy.rocket, { 1, 0.5, 0.3 }, 0.8, 220 );
+    }
+    if( const auto * wreck{ _world.BossWreck() } )
+        m_lights.Add( wreck->boss.rocket.position + _translation, wreck->boss.type == Enemy::eType::warden ? Color_d{ 0.75, 0.5, 1 } : Color_d{ 1, 0.55, 0.2 },
+            ( 0.9 + 2.0 * wreck->Progress() ) * ( 0.8 + 0.2 * std::sin( wreck->age * 1.9 ) ), 700 + 500 * wreck->Progress(), 0, 240 );
+    // what waits:
+    for( const auto & mine : _world.Mines() )
+        m_lights.Add( mine.position + _translation, { 0.25, 1, 0.5 }, 0.40, 130 );
+    for( const auto & gravityMine : _world.GravityMines() )
+        m_lights.Add( gravityMine.position + _translation, { 1, 0.15, 0.3 }, 0.55 + 0.2 * std::sin( gravityMine.grow ), 190 );
+    for( const auto & goody : _world.Goodies() )
+        m_lights.Add( goody.position + _translation, { 0.6, 0.8, 1 }, 0.45, 150 );
+    if( _world.DecoyActive() )
+        m_lights.Add( _world.DecoyPosition() + _translation, { 1, 0.7, 0.3 }, 1.1, 260 );
+    if( _world.SingularityActive() )
+        m_lights.Add( _world.SingularityPosition() + _translation, { 0.6, 0.35, 1 }, 1.2 + 2 * _world.SingularityProgress(), 640 );
+    // and the ship, carrying its own light:
+    if( m_shipVisible ) {
+        const auto & ship{ m_ship };
+        m_lights.Add( m_shipPlace, { 0.55, 0.75, 1 }, 0.42, 330, 0, 110 );
+        const auto ratio{ std::clamp( ship.engine.thrust / ship.engine.power, 0.0, 1.0 ) };
+        m_lights.Add( m_shipPlace + Vector::From( ship.orientation, ship.dynamic.boundingBoxRadius + 14 ), { 1, 0.62, 0.35 }, 1.1 * ratio, 300, 0, 40 );
+        m_lights.Add( m_shipPlace, { 0.25, 1, 0.6 }, 0.75 * _effects.ShieldPresence() * ( 0.6 + 0.4 * _world.PlasmaShieldRamp() ), 360, 0, 140 );
+        if( _world.TurretActive() )
+            m_lights.Add( _world.TurretPosition() - ship.position + m_shipPlace, { 0.4, 0.7, 1 }, 0.5, 150 );
+    }
+    m_lights.Select();
+}
+
+
+void SceneRenderer::_AddSmoke( const World & _world, const Effects & _effects, SpriteBatch & _sprites, const Vector & _translation, const double _subTick )
+{
+    using eKind = Effects::Particle::eKind;
+    using eShape = SpriteBatch::eShape;
+    for( const auto & particle : _effects.Particles() ) {
+        if( particle.kind == eKind::spark || particle.kind == eKind::flare ) // above everything, later
+            continue;
+        const auto t{ std::min( ( particle.age + _subTick ) / particle.life, 1.0 ) };
+        const auto extent{ particle.size * 3.5 };
+        if( !_Visible( particle.position, extent ) )
+            continue;
+        const auto position{ particle.position + particle.momentum * _subTick + _translation };
+        const auto angle{ particle.angle + particle.spin * _subTick };
+        if( particle.kind == eKind::ember ) {
+            _sprites.Light( eShape::glow, position, { particle.size * 2.4, particle.size * 2.4 }, 0, particle.color, particle.heat * ( 1 - t ) * ( 0.6 + 0.4 * std::sin( particle.age * 0.6 + particle.seed * 50 ) ) );
+            continue;
+        }
+        const auto received{ m_lights.At( position ) };
+        const auto glow{ particle.heat * std::exp( -t * ( particle.kind == eKind::smoke ? 6.5 : 5.0 ) ) };
+        const auto & sun{ m_mood->backdrop.sun };
+        const auto lit{ [ & ]( const double _albedo, const double _sun ) {
+                const auto channel{ [ & ]( const double _color, const double _fromSun, const double _received ) {
+                        return _albedo * ( _fromSun * _sun + std::min( _received, 1.6 ) ) + std::pow( _color, 0.8 + 3.2 * t ) * glow; // its color deepens as it cools down
+                    } };
+                return Color_d{ channel( particle.color.r, sun.r, received.r ), channel( particle.color.g, sun.g, received.g ), channel( particle.color.b, sun.b, received.b ) };
+            } };
+        if( particle.kind == eKind::smoke ) {
+            const auto size{ particle.size * ( 1 + 2.1 * std::sqrt( t ) ) };
+            auto color{ lit( 0.55, 0.16 ) };
+            color.a = 0.42 * std::min( t * 9 + 0.25, 1.0 ) * ( 1 - t );
+            _sprites.Add( { eShape::smoke, position, { size, size }, angle, color, particle.seed } );
+        }
+        else {
+            auto color{ lit( 0.22, 0.25 + 0.9 * std::pow( std::abs( std::sin( angle * 1.7 + particle.seed * 9 ) ), 3 ) ) }; // catching the sun as it tumbles
+            color.a = std::min( ( 1 - t ) * 4, 1.0 );
+            _sprites.Add( { eShape::shard, position, { particle.size * 1.3, particle.size * 0.9 }, angle, color, particle.seed } );
+        }
+    }
+
+    // the dust of the simulation: exhausts, wind, impacts
+    for( const auto & particule : _world.Particules() )
+        if( _Visible( particule.position, 12 ) ) {
+            const auto speed{ particule.momentum.Distance() };
+            const auto size{ particule.width * 1.05 + 0.5 };
+            _sprites.Light( eShape::glow, particule.position + particule.momentum * _subTick + _translation, { size + speed * 0.8, size }, speed > 0 ? particule.momentum.Orientation() : 0, particule.GetColor(), 1.5 );
+        }
+}
+
+
+void SceneRenderer::_AddPlumes( const Rocket & _rocket, const Hulls::eKind _kind, SpriteBatch & _sprites, const Vector & _translation ) const
+{
+    using eShape = SpriteBatch::eShape;
+    const auto center{ _rocket.position + _translation };
+    const Color_d fire{ 0.75 + 0.25 * _rocket.color.r, 0.34 + 0.22 * _rocket.color.g, 0.06 + 0.22 * _rocket.color.b };
+    if( _rocket.engine.thrust > 0 ) {
+        const auto ratio{ std::min( _rocket.engine.thrust / _rocket.engine.power, 1.0 ) };
+        // beating quickly while it burns, slower while it dies out:
+        const auto beat{ ( _rocket.engine.burster++ % ( _rocket.engine.burst ? 2 : 4 ) == 0 ? 1.12 : 0.93 ) + Maths::Random( -0.05, 0.05 ) };
+        for( const auto & nozzle : Hulls::MainNozzles( _rocket, _kind ) ) {
+            const auto width{ nozzle.radius * 1.65 };
+            const auto length{ width * ( 2.2 + 5 * ratio ) * beat };
+            const auto along{ [ & ]( const double _distance ) { return center + nozzle.offset + Vector::From( _rocket.orientation, _distance ); } };
+            _sprites.Light( eShape::glow, along( length * 0.1 ), { width * 3, width * 3 }, 0, fire, 0.4 * ratio );
+            _sprites.Light( eShape::glow, along( length * 0.5 ), { length * 0.85, width * 1.05 }, _rocket.orientation, fire, 1.7 * ratio );
+            _sprites.Light( eShape::glow, along( length * 0.24 ), { length * 0.46, width * 0.62 }, _rocket.orientation, { 0.7, 0.85, 1 }, 2.8 * ratio );
+            for( int i{ 0 }; i < 3; i++ ) // shock diamonds
+                _sprites.Light( eShape::glow, along( length * ( 0.22 + 0.2 * i ) ), { width * ( 0.4 - i * 0.08 ), width * ( 0.34 - i * 0.07 ) }, _rocket.orientation, { 1, 0.95, 0.85 }, ( 2.6 - i * 0.7 ) * ratio );
+        }
+    }
+    for( const auto pair : { Rocket::Rotator::left, Rocket::Rotator::right } ) {
+        const auto thrust{ _rocket.rotator.thrust.at( static_cast< size_t >( pair ) ) };
+        if( thrust <= 0 )
+            continue;
+        const auto ratio{ std::min( thrust / _rocket.rotator.power, 1.0 ) };
+        const auto beat{ _rocket.rotator.burster.at( static_cast< size_t >( pair ) )++ % ( _rocket.rotator.burst.at( static_cast< size_t >( pair ) ) ? 2 : 4 ) == 0 ? 1.2 : 0.85 };
+        for( const auto & burst : _rocket.dynamic.rotators.at( static_cast< size_t >( pair ) ) ) {
+            const auto length{ ( 5 + 9 * ratio ) * beat };
+            _sprites.Light( eShape::glow, center + burst.position + Vector::From( burst.orientation, length * 0.5 ), { length, 3.6 }, burst.orientation, fire, 1.7 * ratio );
+            _sprites.Light( eShape::glow, center + burst.position + Vector::From( burst.orientation, length * 0.2 ), { length * 0.5, 2.4 }, burst.orientation, { 0.8, 0.9, 1 }, 2.2 * ratio );
+        }
+    }
+}
+
+
+void SceneRenderer::_AddBeams( const World & _world, const Effects & _effects, SpriteBatch & _sprites, const Vector & _translation, const double _subTick )
+{
+    using eShape = SpriteBatch::eShape;
+    for( const auto & laser : _world.Lasers() )
+        if( _Visible( laser.position, 80 ) ) {
+            const auto life{ static_cast< double >( laser.lifeSpan ) / Laser::maxLifeSpan };
+            const auto color{ Color_d::FadeRadium( life ) };
+            _sprites.Light( eShape::beam, laser.dynamic.positionA + laser.momentum * ( 0.5 + _subTick ) + _translation, { laser.momentum.Distance() * 0.62, 6.5 }, laser.momentum.Orientation(), color, 2.4 - life );
+        }
+
+    // the sniper slugs: long hot tracers with a white-hot head, unmissable
+    for( const auto & slug : _world.Slugs() )
+        if( _Visible( slug.position, 60 ) ) {
+            const auto head{ slug.position + slug.momentum * _subTick + _translation };
+            const auto speed{ slug.momentum.Distance() };
+            _sprites.Light( eShape::beam, head - slug.momentum * 1.6, { speed * 2.3, 7 }, slug.momentum.Orientation(), { 1, 0.36, 0.1 }, 2.8 );
+            _sprites.Light( eShape::glow, head, { 22, 22 }, 0, { 1, 0.5, 0.2 }, 1.3 );
+            _sprites.Light( eShape::glow, head, { 6, 6 }, 0, { 1, 0.92, 0.75 }, 4 );
+        }
+
+    for( const auto & particle : _effects.Particles() ) {
+        const auto t{ std::min( ( particle.age + _subTick ) / particle.life, 1.0 ) };
+        const auto position{ particle.position + particle.momentum * _subTick + _translation };
+        if( particle.kind == Effects::Particle::eKind::spark && _Visible( particle.position, 30 ) ) {
+            const auto white{ 0.65 * ( 1 - t ) * ( 1 - t ) };
+            const Color_d color{ particle.color.r + ( 1 - particle.color.r ) * white, particle.color.g + ( 1 - particle.color.g ) * white, particle.color.b + ( 1 - particle.color.b ) * white };
+            const auto speed{ particle.momentum.Distance() };
+            _sprites.Light( eShape::beam, position, { particle.size * 1.6 + speed * 1.15, particle.size * 1.7 }, speed > 0.01 ? particle.momentum.Orientation() : 0, color, particle.heat * ( 1 - t ) * ( 1 - t ) );
+        }
+        else if( particle.kind == Effects::Particle::eKind::flare && _Visible( particle.position, particle.size * 2 ) ) {
+            const auto size{ particle.size * ( 0.8 + 0.7 * t ) };
+            _sprites.Light( eShape::flare, position, { size * 1.7, size }, 0, particle.color, particle.heat * ( 1 - t ) * ( 1 - t ) );
+        }
+    }
+}
+
+
+PostProcess::Look SceneRenderer::_Look( const World & _world, const Effects & _effects, const Vector & _translation, const double _subTick, const Shot & _shot ) const
+{
+    PostProcess::Look look;
+    look.screen = m_screen;
+    look.seconds = m_seconds;
+    look.shadows = m_mood->shadows;
+    look.highlights = m_mood->highlights;
+    _effects.Direct( look );
+    look.shake = ( look.shake + Vector{ std::sin( m_seconds * 97 ) + 0.5 * std::sin( m_seconds * 61 ), std::sin( m_seconds * 113 + 1 ) } * _shot.tremor ) * ( 1 / _shot.zoom );
+    look.aberration += 0.010 * _shot.speed * _shot.speed;
+    look.exposure *= 1 + 5 * _shot.flash; // a glare rather than a veil
+    if( _shot.flash * 0.45 > look.flash.a )
+        look.flash = { 0.80, 0.90, 1, _shot.flash * 0.45 };
+
+    // the strongest shockwaves first, there may be more than the shader takes:
+    for( const auto & wave : _effects.Waves() ) {
+        const auto t{ ( wave.age + _subTick ) / wave.life };
+        if( t <= 0 || t >= 1 || !_Visible( wave.position, wave.reach ) )
+            continue;
+        look.shockwaves.emplace_back( PostProcess::Shockwave{ wave.position + _translation, wave.reach * ( 1 - ( 1 - t ) * ( 1 - t ) ), 22 + wave.reach * 0.17, wave.strength * ( 1 - t ) * ( 1 - t ) } );
+    }
+    std::ranges::sort( look.shockwaves, []( const auto & _a, const auto & _b ) { return _a.strength > _b.strength; } );
+
+    // the hot air behind the engines:
+    const auto heat{ [ & ]( const Rocket & _rocket, const Hulls::eKind _kind, const Vector & _center ) {
+            const auto ratio{ std::clamp( _rocket.engine.thrust / _rocket.engine.power, 0.0, 1.0 ) };
+            if( ratio > 0.15 )
+                look.heats.emplace_back( PostProcess::Heat{ _center + Hulls::MainNozzles( _rocket, _kind ).front().offset, _rocket.orientation, 60 + 130 * ratio, 9 * ratio } );
+        } };
+    if( m_shipVisible )
+        heat( m_ship, Hulls::eKind::ship, m_shipPlace );
+    for( const auto & enemy : _world.Enemies() )
+        if( !enemy.IsBoss() && _Visible( enemy.rocket.position, 100 ) )
+            heat( enemy.rocket, Hulls::KindOf( static_cast< int >( enemy.type ) ), enemy.rocket.position + _translation );
+    return look;
 }

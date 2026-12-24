@@ -1,6 +1,6 @@
 #pragma once
 
-#include "NanoVGRenderer.h"
+#include "core/Maths.h"
 
 
 // --------------
@@ -66,12 +66,10 @@ struct Goody
     struct Dynamic
     {
         double radius{ 0 };
-        double reflectAnimation{ 0 };
     };
     Dynamic dynamic;
 
     double grow{ 0 };
 
     void Update(); // grow animation drives the collision radius
-    void Draw( const NanoVGRenderer::Frame & _frame, const Vector & _translation ) const;
 };

@@ -58,7 +58,7 @@ void Hud::_Bar( const NanoVGRenderer::Frame & _frame, const Vector & _position, 
 }
 
 
-void Hud::_DrawMission( const World & _world, const NanoVGRenderer::Frame & _frame ) const
+void Hud::_DrawMission( const World & _world, const NanoVGRenderer::Frame & _frame, const bool _banners ) const
 {
     using ePhase = StageDirector::ePhase;
     const auto & _stage{ _world.Stage() };
@@ -101,10 +101,12 @@ void Hud::_DrawMission( const World & _world, const NanoVGRenderer::Frame & _fra
     }
 
     // banners:
-    if( phase != ePhase::intro && phase != ePhase::cleared )
+    if( !_banners || ( phase != ePhase::intro && phase != ePhase::cleared ) )
         return;
     const auto ratio{ _stage.PhaseRatio() };
     auto fade{ std::clamp( std::min( { ratio / 0.12, ( 1 - ratio ) / 0.2, 1.0 } ), 0.0, 1.0 ) };
+    if( phase == ePhase::cleared ) // let the last kill be seen first, or the boss falling apart until its parts are thrown away
+        fade *= _world.BossWreck() != nullptr ? 0.0 : std::clamp( ( ratio - ( _stage.IsBoss() ? 0.52 : 0.07 ) ) / 0.08, 0.0, 1.0 );
     const bool bossAlert{ phase == ePhase::intro && _stage.IsBoss() };
     if( bossAlert ) {
         // flashing red alert: pulsing text and a blinking vignette
@@ -132,10 +134,10 @@ void Hud::_DrawMission( const World & _world, const NanoVGRenderer::Frame & _fra
 }
 
 
-void Hud::Draw( const World & _world, const NanoVGRenderer::Frame & _frame )
+void Hud::Draw( const World & _world, const NanoVGRenderer::Frame & _frame, const bool _banners )
 {
     m_pulse += 0.16;
-    _DrawMission( _world, _frame );
+    _DrawMission( _world, _frame, _banners );
 
     const auto info{ _world.GetHudInfo() };
 

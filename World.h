@@ -71,6 +71,7 @@ public:
     int Score() const { return m_score; }
     int Lives() const { return m_lives; }
     const ShipUpgrades & Upgrades() const { return m_upgrades; }
+    int LaserBeams() const { return static_cast< int >( m_laserPass ); } // of a volley
     void Upgrade( const ShipUpgrades::eSystem _system ); // spends one point (no-op if not allowed)
     bool OutOfLives() const { return m_lives <= 0 && m_stage.Phase() != StageDirector::ePhase::freePlay; } // game over for good
     const Enemy * Boss() const // the boss, if on the field
@@ -100,6 +101,7 @@ public:
 
     bool SingularityActive() const { return m_singularityTicks > 0; }
     const Vector & SingularityPosition() const { return m_singularityPosition; }
+    Vector SingularityPull( const Vector & _position ) const; // drift given to whatever floats around it
     double SingularityProgress() const { return m_singularityTotalTicks > 0 ? 1.0 - static_cast< double >( m_singularityTicks ) / m_singularityTotalTicks : 0; }
 
     bool ShipDestroyed() const { return m_shipDestroyed; }
@@ -130,6 +132,38 @@ public:
         static constexpr int maxLifeSpan{ 130 };
     };
     const std::vector< Slug > & Slugs() const { return m_slugs; }
+
+    // everything that burst during the last tick, for whoever wants to show or light it
+    struct Explosion
+    {
+        Vector position;
+        Vector direction; // momentum given to the debris
+        double size;      // 0.2: a laser impact, 1: a missile, 2: a ship
+        eFadeColor color;
+    };
+    const std::vector< Explosion > & Explosions() const { return m_explosions; }
+
+    // everything that was destroyed during the last tick, as it was: what it breaks into is up to whoever shows it
+    struct Loss
+    {
+        enum class eKind { ship, enemy, missile, mine, gravityMine, attractor };
+        eKind kind{ eKind::enemy };
+        Rocket rocket; // the mines and the attractors only have a position
+        Enemy::eType type{ Enemy::eType::chaser };
+        double radius{ 0 };
+        bool wiped{ false }; // by the end of the mission, not by a shot
+    };
+    const std::vector< Loss > & Losses() const { return m_losses; }
+
+    // a defeated boss: the fight is over (score, reward and mission are settled), what is left of it burns for a while, intangible, before the final explosion
+    struct Wreck
+    {
+        Enemy boss;
+        int age{ 0 };
+        static constexpr int maxAge{ 130 };
+        double Progress() const { return static_cast< double >( age ) / maxAge; }
+    };
+    const Wreck * BossWreck() const { return m_wreck ? &*m_wreck : nullptr; }
 
     struct HudInfo
     {
@@ -209,10 +243,10 @@ private:
     void _UpdateTurret();
     void _UpdateBlossom();
     void _UpdateSingularity();
-    Vector _SingularityPull( const Vector & _position ) const;
     void _UpdateLasers();
     void _UpdateMissiles();
     void _UpdateSlugs();
+    void _UpdateWreck();
     void _UpdateShip();
     void _UpdateWind();
     void _UpdateAlerts();
@@ -220,6 +254,7 @@ private:
     void _UpdateParticules();
     void _SpawnMissile( const Rocket & _launcher, const bool _targetShip, const double _orientationOffset = 0, const double _spawnDistance = 0, const double _kick = 0 );
     void _DestroyShip();
+    void _AddLoss( const Loss::eKind _kind, const Vector & _position, const double _radius ); // of something that is not a rocket
     void _AddScore( const int _points );
 
     Vector _RelativeToShip( const Vector & _position ) const { return _position - m_ship.position; }
@@ -253,6 +288,9 @@ private:
     std::vector< Mine > m_mines;
     std::vector< GravityMine > m_gravityMines;
     std::vector< Slug > m_slugs;
+    std::vector< Explosion > m_explosions; // of the last tick only
+    std::vector< Loss > m_losses;          // idem
+    std::optional< Wreck > m_wreck;
     AttractorField m_attractors;
 
 private:

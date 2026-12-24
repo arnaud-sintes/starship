@@ -7,6 +7,7 @@
 namespace
 {
     constexpr Color_d accentColor{ 0.35, 0.65, 1 };
+    constexpr Vector hangarShift{ 0, -45 }; // of the ship on the upgrade screen, from the center
     constexpr Color_d dangerColor{ 1, 0.32, 0.38 };
 
     // the TEMPORARY test options start from a given point of the game (99: past the last mission, free play; 5, 11: the bosses)
@@ -39,6 +40,7 @@ Game::Game( const Win32::Windows & _windows, const View & _view, const Packer::R
     , m_audio{ _view.logical, _resources }
     , m_updateChecker{ __ToString( VERSION ) }
     , m_world{ std::make_unique< World >( m_audio, _view.logical, _frameRate, _StartCheckpoint( _options ) ) }
+    , m_effects{ _view.logical }
     , m_scene{ _view.logical }
     , m_hud{ _view.logical }
     , m_splash{ _view.logical }
@@ -67,6 +69,9 @@ Game::Game( const Win32::Windows & _windows, const View & _view, const Packer::R
         m_tutorialEnabled = false;
         m_storyStage = _options.warden ? 2 : 1;
     }
+    if( m_step == eStep::stage11 && !_options.upgrades ) // already there
+        m_place = m_world->Stage().Progress();
+    m_staging.Cut( *m_world );
 }
 
 
@@ -76,6 +81,8 @@ void Game::_Restart()
     WorldCheckpoint checkpoint{ m_world->Checkpoint() };
     checkpoint.score = m_world->Score();
     m_world = std::make_unique< World >( m_audio, m_view.logical, m_frameRate, checkpoint );
+    m_effects.Reset();
+    m_staging.Cut( *m_world );
     m_step = eStep::stage11;
     if( m_world->Lives() == 1 && m_world->Stage().Phase() != StageDirector::ePhase::freePlay )
         m_audio.Play( eSound::lastShip );
@@ -85,6 +92,10 @@ void Game::_Restart()
 void Game::_NewGame()
 {
     m_world = std::make_unique< World >( m_audio, m_view.logical, m_frameRate );
+    m_effects.Reset();
+    m_staging.Cut( *m_world );
+    m_place = -1;
+    m_bossIntroduced = {};
     m_step = eStep::stage11_prologue;
     m_storyStage = 1;
     m_epilogueShown = false;
@@ -92,14 +103,58 @@ void Game::_NewGame()
 }
 
 
+void Game::_Simulate( const PlayerInput & _input )
+{
+    m_world->Update( _input );
+    m_effects.Update( *m_world );
+    m_staging.Watch( *m_world );
+}
+
+
+void Game::_Depart( const bool _fromHangar )
+{
+    m_step = eStep::jump;
+    m_place = m_world->Stage().Progress();
+    m_clickArmed = false;
+    m_staging.Depart( _fromHangar );
+    m_jumpSound = m_audio.CreateLoop( eSound::shipMainEngine, { 0.0, 0.5, 0.5 } ); // TODO dedicated sound (see TODO.md)
+}
+
+
+void Game::_EndShow()
+{
+    if( m_step == eStep::jump ) {
+        m_audio.StopLoop( m_jumpSound );
+        m_audio.Play( eSound::attractorExplosion, 0.5 );
+        m_scene.Arrive( *m_world );
+        m_effects.Arrive( *m_world );
+        m_staging.Arrive();
+    }
+    else
+        m_staging.Resume();
+    m_step = eStep::stage11;
+    m_clickArmed = false;
+}
+
+
+double Game::Pace( const double _seconds )
+{
+    return m_staging.Advance( *m_world, _seconds, m_step == eStep::stage11 || m_step == eStep::gameOver );
+}
+
+
 void Game::Tick()
 {
+    const auto show{ m_step == eStep::jump || m_step == eStep::bossEntrance };
+    if( m_step != eStep::stage11 && m_step != eStep::gameOver && !show ) // the world is frozen
+        m_effects.Rest();
+
     // the mouse or the gamepad, whichever is in use (the gamepad's aim assist sticks to the closest enemy):
     std::optional< PointerInput::AimTarget > aimTarget;
     if( m_step == eStep::stage11 && !m_world->ShipDestroyed() )
         if( const auto * pEnemy{ m_world->ClosestEnemy( m_world->Ship().position ) } )
             aimTarget = PointerInput::AimTarget{ pEnemy->id, pEnemy->position - m_world->Ship().position, pEnemy->dynamic.boundingBoxRadius };
-    m_pointer.Update( m_windows, m_view, m_step == eStep::stage11, 1.0 / m_frameRate, aimTarget );
+    m_pointer.Update( m_windows, m_view, m_step == eStep::stage11 || show, 1.0 / m_frameRate, aimTarget );
 
     // a click on the update notice opens the download page, and is not meant for anything else:
     if( _UpdateNoticeVisible() ) {
@@ -161,15 +216,36 @@ void Game::Tick()
         m_audio.Update();
         if( !m_pointer.Left() )
             m_clickArmed = true;
-        else if( m_clickArmed ) {
-            m_step = eStep::stage11;
-            m_clickArmed = false;
+        else if( m_clickArmed )
+            _Depart( false );
+        return;
+    }
+
+    if( show ) {
+        // the world is frozen, only what floats around moves; a click skips the show
+        m_effects.Drift( *m_world );
+        if( m_step == eStep::jump ) {
+            const auto progress{ m_staging.Progress() };
+            m_audio.SetLoop( m_jumpSound, { 0.55 * std::min( progress * 1.6, 1.0 ), 0.5, 0.5 + 1.5 * progress * progress } );
         }
+        m_audio.Update();
+        if( !m_pointer.Left() )
+            m_clickArmed = true;
+        else if( m_clickArmed )
+            m_staging.Skip();
+        if( m_staging.Over() )
+            _EndShow();
         return;
     }
 
     if( m_step == eStep::upgrade ) {
         m_audio.Update();
+        const auto leave{ [ & ] { // to the next mission, or back to the one being retried
+                if( m_place != m_world->Stage().Progress() )
+                    _Depart( true );
+                else
+                    m_step = eStep::stage11;
+            } };
         if( m_pointer.UsingGamepad() ) { // left / right picks a card (among those that can still be upgraded), A buys it
             const auto & upgrades{ m_world->Upgrades() };
             const auto count{ static_cast< int >( ShipUpgrades::eSystem::count ) };
@@ -197,7 +273,7 @@ void Game::Tick()
                 if( can( m_upgradeSelection ) )
                     m_world->Upgrade( static_cast< ShipUpgrades::eSystem >( m_upgradeSelection ) );
                 if( !m_world->Upgrades().AnyUpgradable() )
-                    m_step = eStep::stage11;
+                    leave();
             }
             return;
         }
@@ -213,7 +289,7 @@ void Game::Tick()
                 }
             }
             if( !m_world->Upgrades().AnyUpgradable() )
-                m_step = eStep::stage11;
+                leave();
         }
         return;
     }
@@ -236,8 +312,11 @@ void Game::Tick()
         if( !m_pointer.Left() )
             m_clickArmed = true;
         else if( m_clickArmed ) {
-            m_step = eStep::stage11;
             m_clickArmed = false;
+            if( m_step == eStep::epilogue )
+                _Depart( false );
+            else
+                m_step = eStep::stage11;
         }
         return;
     }
@@ -261,7 +340,7 @@ void Game::Tick()
                 m_world->DebugToggleInvincible();
             m_debugInvincibleKeyDown = f10;
         }
-        m_world->Update( input );
+        _Simulate( input );
         m_audio.Update();
         // let the explosion play out before the overlay:
         if( m_world->ShipDestroyed() && m_world->ShipDestroyedTicks() > m_frameRate * 2 ) {
@@ -292,8 +371,22 @@ void Game::Tick()
             m_clickArmed = false;
             return;
         }
+        // everything is ready for the next mission: the jump to it
+        if( !m_world->ShipDestroyed() && phase == StageDirector::ePhase::intro && m_place != m_world->Stage().Progress() ) {
+            _Depart( false );
+            return;
+        }
+        // the boss comes into sight: its entrance
+        if( m_effects.BossAppeared() && !m_world->ShipDestroyed() && m_world->Boss() != nullptr )
+            if( auto & introduced{ m_bossIntroduced.at( m_world->Boss()->type == Enemy::eType::warden ? 1 : 0 ) }; !introduced ) {
+                introduced = true;
+                m_step = eStep::bossEntrance;
+                m_clickArmed = false;
+                m_staging.Reveal();
+                return;
+            }
         // first close encounter with something new: pause and explain it
-        if( !m_world->ShipDestroyed() && _DetectTutorial() ) {
+        if( !m_world->ShipDestroyed() && m_staging.Still() && _DetectTutorial() ) {
             m_step = eStep::tutorial;
             m_clickArmed = false;
         }
@@ -301,7 +394,7 @@ void Game::Tick()
     }
 
     // game over: the world keeps living behind the overlay
-    m_world->Update( {} );
+    _Simulate( {} );
     m_audio.Update();
     if( !m_pointer.Left() )
         m_clickArmed = true;
@@ -314,11 +407,79 @@ void Game::Tick()
 }
 
 
-void Game::Draw( const NanoVGRenderer::Frame & _frame )
+void Game::Draw( Graphics & _graphics, const SceneRenderer::Moment & _moment )
+{
+    _DrawScene( _graphics, _moment );
+    if( m_step == eStep::upgrade || ( m_step == eStep::jump && m_staging.Launch() < 1 ) )
+        _DrawHangar( _graphics );
+    _DrawOverlay( _graphics.CreateFrame() );
+}
+
+
+void Game::_DrawHangar( Graphics & _graphics )
+{
+    const auto screen{ _graphics.Screen() };
+    const auto launch{ m_step == eStep::jump ? m_staging.Launch() : 0 }; // the ship leaves: everything else fades away
+    const auto presence{ 1 - launch };
+    const Vector center{ screen * 0.5 + hangarShift };
+    {
+        const auto frame{ _graphics.CreateFrame() };
+        if( m_step == eStep::upgrade )
+            m_hud.Draw( *m_world, frame, false );
+        frame.FillRectangle( {}, screen, { 0, 0.01, 0.03, 0.60 * presence } ); // the frozen world stays faintly visible
+        // the turntable:
+        const auto pulse{ ( std::sin( m_overlayAnim * 2 ) + 1 ) * 0.5 };
+        const auto opening{ 1 + 0.9 * launch };
+        frame.StrokeCircle( center, ( 146 + pulse * 3 ) * opening, { accentColor.r, accentColor.g, accentColor.b, 0.45 * presence }, 1.5 );
+        for( int i{ 0 }; i < 48; i++ ) {
+            const auto angle{ m_overlayAnim * 0.12 + Maths::Pi2 * i / 48 };
+            frame.Line( center + Vector::From( angle, 153 * opening ), center + Vector::From( angle, ( i % 4 == 0 ? 165 : 158 ) * opening ), { accentColor.r, accentColor.g, accentColor.b, 0.35 * presence }, 1.2 );
+        }
+    }
+    constexpr double hangarScale{ 4.6 };
+    m_scene.DrawShowcase( *m_world, _graphics, center - hangarShift * launch, hangarScale + ( Staging::jumpZoom - hangarScale ) * launch, launch ); // it ends exactly where the jump takes over
+}
+
+
+void Game::_DrawJump( const NanoVGRenderer::Frame & _frame )
+{
+    const Vector screenCenter{ static_cast< double >( m_view.logical.width ) * 0.5, static_cast< double >( m_view.logical.height ) * 0.5 };
+    const auto progress{ m_staging.Progress() };
+    const auto alpha{ std::clamp( ( progress - 0.12 ) / 0.15, 0.0, 1.0 ) * std::clamp( ( 1 - progress ) / 0.08, 0.0, 1.0 ) };
+    _frame.Text( screenCenter + Vector{ 0, 300 }, "openSansBold", 13, "NEXT JUMP", { accentColor.r, accentColor.g, accentColor.b, 0.85 * alpha }, NanoVGRenderer::Frame::eTextAlign::center, 6 );
+    _frame.Text( screenCenter + Vector{ 0, 332 }, "openSansBold", 30, m_world->Stage().Label(), { 1, 1, 1, 0.95 * alpha }, NanoVGRenderer::Frame::eTextAlign::center, 5 );
+}
+
+
+void Game::_DrawBossName( const NanoVGRenderer::Frame & _frame )
+{
+    const auto alpha{ m_staging.Title() };
+    if( alpha <= 0 || m_world->Boss() == nullptr )
+        return;
+    const auto warden{ m_world->Boss()->type == Enemy::eType::warden };
+    const auto color{ warden ? Color_d{ 0.72, 0.48, 1 } : Color_d{ 1, 0.62, 0.22 } };
+    const Vector origin{ 110 - 40 * ( 1 - alpha ), static_cast< double >( m_view.logical.height ) - 215 };
+    _frame.FillRectangle( origin + Vector{ -24, -6 }, origin + Vector{ -19, 104 }, { color.r, color.g, color.b, 0.9 * alpha }, 2 );
+    _frame.Text( origin, "openSansBold", 15, warden ? "SENTINEL OF THE BELT" : "GUILD MINING BARGE", { color.r, color.g, color.b, 0.95 * alpha }, NanoVGRenderer::Frame::eTextAlign::topLeft, 6 );
+    _frame.Text( origin + Vector{ 0, 24 }, "openSansBold", 76, warden ? "THE WARDEN" : "THE FOREMAN", { 1, 1, 1, alpha }, NanoVGRenderer::Frame::eTextAlign::topLeft, 6 );
+}
+
+
+void Game::_DrawScene( Graphics & _graphics, const SceneRenderer::Moment & _moment )
+{
+    if( m_step == eStep::splash )
+        m_scene.DrawBackdrop( *m_world, _graphics, [ this ]( const NanoVGRenderer::Frame & _frame ){ m_splash.Draw( _frame, __ToString( VERSION ) ); } );
+    else if( m_step == eStep::stage11_prologue || m_step == eStep::stageStory || m_step == eStep::epilogue )
+        m_scene.DrawBackdrop( *m_world, _graphics );
+    else
+        m_scene.Draw( *m_world, m_effects, _graphics, _moment, m_staging.Shot() );
+}
+
+
+void Game::_DrawOverlay( const NanoVGRenderer::Frame & _frame )
 {
     if( m_step == eStep::splash ) {
         m_overlayAnim += 0.05;
-        m_splash.Draw( _frame, __ToString( VERSION ) );
         _DrawStartMenu( _frame, std::clamp( ( m_splash.Seconds() - 1.8 ) / 0.6, 0.0, 1.0 ) );
         _DrawUpdateNotice( _frame );
         if( !m_pointer.UsingGamepad() )
@@ -326,29 +487,31 @@ void Game::Draw( const NanoVGRenderer::Frame & _frame )
         return;
     }
 
-    if( m_step == eStep::stage11_prologue ) {
-        m_scene.DrawBackdrop( *m_world, _frame );
-        _DrawPrologue( _frame );
+    if( m_step == eStep::stage11_prologue || m_step == eStep::stageStory || m_step == eStep::epilogue ) {
+        if( m_step == eStep::stage11_prologue )
+            _DrawPrologue( _frame );
+        else
+            _DrawStageStory( _frame );
         _DrawUpdateNotice( _frame );
         _DrawCursor( _frame );
         return;
     }
 
-    if( m_step == eStep::stageStory || m_step == eStep::epilogue ) {
-        m_scene.DrawBackdrop( *m_world, _frame );
-        _DrawStageStory( _frame );
-        _DrawUpdateNotice( _frame );
-        _DrawCursor( _frame );
+    if( m_step == eStep::jump || m_step == eStep::bossEntrance ) { // no HUD, no cursor: there is nothing to do but watch (or click)
+        if( m_step == eStep::jump )
+            _DrawJump( _frame );
+        else
+            _DrawBossName( _frame );
         return;
     }
 
-    m_scene.Draw( *m_world, _frame );
     if( m_step == eStep::gameOver ) {
         _DrawGameOver( _frame );
         _DrawUpdateNotice( _frame );
     }
     else {
-        m_hud.Draw( *m_world, _frame );
+        if( m_step != eStep::upgrade ) // already there, behind the ship
+            m_hud.Draw( *m_world, _frame );
         if( m_step == eStep::tutorial )
             _DrawTutorial( _frame );
         else if( m_step == eStep::upgrade )
@@ -505,12 +668,12 @@ void Game::_DrawTutorial( const NanoVGRenderer::Frame & _frame )
 
 std::pair< Vector, Vector > Game::_UpgradeCardRect( const size_t _index ) const
 {
-    // a row of cards in the lower part of the screen, the ship stays visible at the center:
+    // a row of cards in the lower part of the screen, under the ship:
     constexpr double cardWidth{ 250 }, cardHeight{ 150 }, gap{ 20 };
     constexpr double count{ static_cast< double >( ShipUpgrades::eSystem::count ) };
     const Vector screenCenter{ static_cast< double >( m_view.logical.width ) * 0.5, static_cast< double >( m_view.logical.height ) * 0.5 };
     const double left{ screenCenter.u - ( count * cardWidth + ( count - 1 ) * gap ) * 0.5 + static_cast< double >( _index ) * ( cardWidth + gap ) };
-    const double top{ screenCenter.v + 140 };
+    const double top{ screenCenter.v + 160 };
     return { { left, top }, { left + cardWidth, top + cardHeight } };
 }
 
@@ -524,20 +687,13 @@ void Game::_DrawUpgrade( const NanoVGRenderer::Frame & _frame )
     const double pulse{ ( std::sin( m_overlayAnim * 2 ) + 1 ) * 0.5 };
     const auto & upgrades{ m_world->Upgrades() };
 
-    // light veil, the frozen world stays visible behind:
-    _frame.FillRectangle( {}, screen, { 0, 0.01, 0.03, 0.45 } );
-
-    // title block in the upper part:
-    const Vector titleCenter{ screenCenter - Vector{ 0, 250 } };
+    // title block in the upper part, the ship is under it (see _DrawHangar):
+    const Vector titleCenter{ screenCenter - Vector{ 0, 290 } };
     _frame.Text( titleCenter - Vector{ 0, 55 }, "openSansBold", 15, "H A N G A R", { accentColor.r, accentColor.g, accentColor.b, 0.85 }, NanoVGRenderer::Frame::eTextAlign::center, 6 );
     _frame.Text( titleCenter + Vector{ 0, 3 }, "openSansBold", 56, "SHIP UPGRADE", { accentColor.r, accentColor.g, accentColor.b, 0.3 }, NanoVGRenderer::Frame::eTextAlign::center, 6 );
     _frame.Text( titleCenter, "openSansBold", 56, "SHIP UPGRADE", colorWhite, NanoVGRenderer::Frame::eTextAlign::center, 6 );
     _frame.Text( titleCenter + Vector{ 0, 55 }, "openSansBold", 16, std::format( "{} SKILL POINT{} TO ASSIGN", upgrades.points, upgrades.points > 1 ? "S" : "" ),
         { 0.85, 0.92, 1, 0.9 }, NanoVGRenderer::Frame::eTextAlign::center, 3 );
-
-    // the ship itself (screen center) is the live preview: a pulsing ring frames it
-    const auto & ship{ m_world->Ship() };
-    _frame.StrokeCircle( screenCenter, ship.dynamic.boundingBoxRadius + 26 + pulse * 6, { accentColor.r, accentColor.g, accentColor.b, 0.6 }, 1.5 );
 
     struct Card
     {
@@ -775,7 +931,8 @@ std::string Game::_Click() const
 
 void Game::_DrawCursor( const NanoVGRenderer::Frame & _frame )
 {
-    const auto position{ m_pointer.Cursor() };
+    // the mouse where it is right now: in slow motion, the ticks are too rare for a smooth cursor
+    const auto position{ m_pointer.UsingGamepad() ? m_pointer.Cursor() : m_view.ToLogical( m_windows.CursorPosition() ) };
     const double pulse{ std::sin( m_cursorFlash += 0.15 ) };
     const Color_d color{ 0.45, 0.72 + pulse * 0.15, 1 };
     constexpr Color_d outline{ 0, 0.02, 0.08, 0.85 }; // dark under-stroke, keeps contrast over bright effects

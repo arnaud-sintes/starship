@@ -6,36 +6,53 @@
 namespace
 {
     const Vector3 viewer{ Vector3::Viewer() };
-    const Vector3 light{ Vector3{ -0.5, -0.35, 0.8 }.Normalized() }; // from the upper left
-
-    // right-hand normal of a polygon (not normalized): outward when the corners turn counter-clockwise seen from outside
-    Vector3 FaceNormal( const std::vector< Vector3 > & _vertices, const std::vector< int > & _corners )
-    {
-        Vector3 normal;
-        for( size_t i{ 0 }; i < _corners.size(); i++ ) {
-            const auto & p{ _vertices.at( static_cast< size_t >( _corners.at( i ) ) ) };
-            const auto & q{ _vertices.at( static_cast< size_t >( _corners.at( ( i + 1 ) % _corners.size() ) ) ) };
-            normal.x += ( p.y - q.y ) * ( p.z + q.z );
-            normal.y += ( p.z - q.z ) * ( p.x + q.x );
-            normal.z += ( p.x - q.x ) * ( p.y + q.y );
-        }
-        return normal;
-    }
-
-    Vector3 FaceCenter( const std::vector< Vector3 > & _vertices, const std::vector< int > & _corners )
-    {
-        Vector3 sum;
-        for( const auto corner : _corners )
-            sum = sum + _vertices.at( static_cast< size_t >( corner ) );
-        return sum * ( 1.0 / static_cast< double >( _corners.size() ) );
-    }
+    const Vector3 light{ Vector3{ -0.5, -0.35, 0.8 }.Normalized() }; // the sun, from the upper left
+    const Vector3 shine{ ( light + viewer.Normalized() ).Normalized() }; // the normal that reflects it to the viewer
 
     // turns the face around when it looks toward _inside
     void OrientFace( const std::vector< Vector3 > & _vertices, Mesh3D::Face & _face, const Vector3 & _inside )
     {
-        if( FaceNormal( _vertices, _face.corners ).DotProd( FaceCenter( _vertices, _face.corners ) - _inside ) < 0 )
+        if( Mesh3D::Normal( _vertices, _face.corners ).DotProd( Mesh3D::Middle( _vertices, _face.corners ) - _inside ) < 0 )
             std::ranges::reverse( _face.corners );
     }
+}
+
+
+Vector3 Mesh3D::Normal( const std::vector< Vector3 > & _vertices, const std::vector< int > & _corners )
+{
+    Vector3 normal;
+    for( size_t i{ 0 }; i < _corners.size(); i++ ) {
+        const auto & p{ _vertices.at( static_cast< size_t >( _corners.at( i ) ) ) };
+        const auto & q{ _vertices.at( static_cast< size_t >( _corners.at( ( i + 1 ) % _corners.size() ) ) ) };
+        normal.x += ( p.y - q.y ) * ( p.z + q.z );
+        normal.y += ( p.z - q.z ) * ( p.x + q.x );
+        normal.z += ( p.x - q.x ) * ( p.y + q.y );
+    }
+    return normal;
+}
+
+
+Vector3 Mesh3D::Middle( const std::vector< Vector3 > & _vertices, const std::vector< int > & _corners )
+{
+    Vector3 sum;
+    for( const auto corner : _corners )
+        sum = sum + _vertices.at( static_cast< size_t >( corner ) );
+    return sum * ( 1.0 / static_cast< double >( _corners.size() ) );
+}
+
+
+Color_d Mesh3D::Shade( const Color_d & _color, const double _glow, const Vector3 & _point, const Vector3 & _normal, const std::vector< LightField::Light > & _lights )
+{
+    const auto sun{ 0.30 + 0.92 * std::max( 0.0, _normal.DotProd( light ) ) };
+    const auto mirror{ std::max( 0.0, _normal.DotProd( shine ) ) };
+    const auto mirror4{ mirror * mirror * mirror * mirror }, mirror8{ mirror4 * mirror4 };
+    const auto reflection{ 0.35 * mirror8 * mirror8 * mirror8 * mirror4 }; // ^28, without the cost of std::pow
+    const auto received{ _glow < 1 ? LightField::Shade( _lights, _point, _normal ) : Color_d{ 0, 0, 0 } };
+    const auto channel{ [ & ]( const double _own, const double _light ) {
+            const auto held{ _light / ( 1 + 0.30 * _light ) }; // a blast at point-blank range does not erase the shape
+            return ( _own * ( sun + 1.5 * held ) + reflection + 0.10 * held ) * ( 1 - _glow ) + _own * 1.7 * _glow;
+        } };
+    return { channel( _color.r, received.r ), channel( _color.g, received.g ), channel( _color.b, received.b ), _color.a };
 }
 
 
@@ -145,7 +162,7 @@ Mesh3D Mesh3D::Torus( const double _radius, const double _tube, const int _segme
 }
 
 
-Mesh3D Mesh3D::Icosphere( const double _radius, const std::function< void( int, const Vector3 &, Face & ) > & _style )
+Mesh3D Mesh3D::Icosphere( const double _radius, const std::function< void( int, const Vector3 &, Face & ) > & _style, const bool _fine )
 {
     Mesh3D mesh;
     const auto t{ ( 1 + std::sqrt( 5.0 ) ) * 0.5 };
@@ -164,7 +181,9 @@ Mesh3D Mesh3D::Icosphere( const double _radius, const std::function< void( int, 
             return middles.emplace( key, static_cast< int >( mesh.vertices.size() ) - 1 ).first->second;
         } };
     std::vector< std::array< int, 3 > > subdivided;
-    for( const auto & [ a, b, c ] : triangles ) {
+    if( !_fine )
+        subdivided = triangles;
+    else for( const auto & [ a, b, c ] : triangles ) {
         const auto ab{ middle( a, b ) }, bc{ middle( b, c ) }, ca{ middle( c, a ) };
         subdivided.insert( subdivided.end(), { { a, ab, ca }, { b, bc, ab }, { c, ca, bc }, { ab, bc, ca } } );
     }
@@ -172,11 +191,38 @@ Mesh3D Mesh3D::Icosphere( const double _radius, const std::function< void( int, 
     for( const auto & triangle : subdivided ) {
         Face face;
         face.corners = { triangle[ 0 ], triangle[ 1 ], triangle[ 2 ] };
-        _style( index++, FaceCenter( mesh.vertices, face.corners ).Normalized(), face );
+        _style( index++, Mesh3D::Middle( mesh.vertices, face.corners ).Normalized(), face );
         mesh.faces.emplace_back( std::move( face ) );
     }
     mesh._Orient();
     return mesh;
+}
+
+
+std::vector< Mesh3D > Mesh3D::Shell( const double _radius, const double _thickness, const std::function< void( int, const Vector3 &, Face & ) > & _style, const Face & _inside, const bool _fine )
+{
+    std::vector< Mesh3D > shards;
+    const auto sphere{ Icosphere( _radius, _style, _fine ) };
+    for( const auto & face : sphere.faces ) {
+        Mesh3D shard;
+        for( const auto depth : { 1.0, 1 - _thickness * 0.45, 1 - _thickness } )
+            for( const auto corner : face.corners )
+                shard.vertices.emplace_back( sphere.vertices.at( static_cast< size_t >( corner ) ) * depth );
+        shard.faces.emplace_back( face );
+        shard.faces.back().corners = { 0, 1, 2 };
+        for( const auto & corners : std::array< std::vector< int >, 3 >{ { { 0, 1, 4, 3 }, { 1, 2, 5, 4 }, { 2, 0, 3, 5 } } } ) { // the crust, seen from the side
+            shard.faces.emplace_back( face );
+            shard.faces.back().color = face.color * 0.75;
+            shard.faces.back().corners = corners;
+        }
+        for( const auto & corners : std::array< std::vector< int >, 4 >{ { { 6, 7, 8 }, { 3, 4, 7, 6 }, { 4, 5, 8, 7 }, { 5, 3, 6, 8 } } } ) { // what it covered
+            shard.faces.emplace_back( _inside );
+            shard.faces.back().corners = corners;
+        }
+        shard._Orient();
+        shards.emplace_back( std::move( shard ) );
+    }
+    return shards;
 }
 
 
@@ -198,6 +244,38 @@ Mesh3D Mesh3D::Transformed( const std::function< Vector3( const Vector3 & ) > & 
 }
 
 
+Mesh3D Mesh3D::Painted( const int _paint ) const
+{
+    auto mesh{ *this };
+    for( auto & face : mesh.faces )
+        face.paint = _paint;
+    return mesh;
+}
+
+
+Mesh3D Mesh3D::Mirrored() const
+{
+    auto mesh{ *this };
+    for( auto & vertex : mesh.vertices )
+        vertex.y = -vertex.y;
+    for( auto & face : mesh.faces )
+        std::ranges::reverse( face.corners ); // still seen from outside
+    return mesh;
+}
+
+
+void Mesh3D::Append( const Mesh3D & _other )
+{
+    const auto first{ static_cast< int >( vertices.size() ) };
+    vertices.insert( vertices.end(), _other.vertices.begin(), _other.vertices.end() );
+    for( auto face : _other.faces ) {
+        for( auto & corner : face.corners )
+            corner += first;
+        faces.emplace_back( std::move( face ) );
+    }
+}
+
+
 void Mesh3D::_Orient()
 {
     Vector3 sum;
@@ -210,12 +288,13 @@ void Mesh3D::_Orient()
 
 
 // --------------
-Scene3D::Scene3D( const Vector & _origin, const double _heading, const double _scale, const double _roll )
+Scene3D::Scene3D( const Vector & _origin, const double _heading, const double _scale, const double _roll, const std::vector< LightField::Light > & _lights )
     : m_origin{ _origin }
     , m_scale{ _scale }
     , m_roll{ _roll }
     , m_forward{ Vector::From( _heading, 1 ) }
     , m_across{ Vector::From( _heading + Maths::PiHalf, 1 ) }
+    , m_lights{ _lights }
 {}
 
 
@@ -239,7 +318,7 @@ void Scene3D::Add( const Mesh3D & _mesh )
     for( const auto & vertex : _mesh.vertices )
         world.emplace_back( World( vertex ) );
     for( const auto & face : _mesh.faces ) {
-        auto normal{ FaceNormal( world, face.corners ) };
+        auto normal{ Mesh3D::Normal( world, face.corners ) };
         const auto length{ std::sqrt( normal.DotProd( normal ) ) };
         if( length < 1e-9 )
             continue;
@@ -247,11 +326,42 @@ void Scene3D::Add( const Mesh3D & _mesh )
         if( normal.DotProd( viewer ) <= 0.001 ) // turned away
             continue;
         Item item;
-        item.depth = FaceCenter( world, face.corners ).DotProd( viewer );
+        const auto middle{ Mesh3D::Middle( world, face.corners ) };
+        item.depth = middle.DotProd( viewer );
         for( const auto corner : face.corners )
             item.polygon.emplace_back( Project( world.at( static_cast< size_t >( corner ) ) ) );
-        const auto k{ ( 0.42 + 0.95 * std::max( 0.0, normal.DotProd( light ) ) ) * ( 1 - face.glow ) + face.glow };
-        item.fill = { std::min( face.color.r * k, 1.0 ), std::min( face.color.g * k, 1.0 ), std::min( face.color.b * k, 1.0 ), face.color.a };
+        // the sun and its reflection, the lights around, and what the face emits by itself (beyond 1, it blooms):
+        const auto shade{ [ & ]( const Vector3 & _point, const Vector3 & _normal ) {
+                return Mesh3D::Shade( face.color, face.glow, { m_origin.u + _point.x, m_origin.v + _point.y, _point.z }, _normal, m_lights );
+            } };
+        // a large face is shaded from its brightest corner to its darkest one, as if it were slightly domed:
+        double extent{ 0 };
+        for( const auto corner : face.corners ) {
+            const auto path{ world.at( static_cast< size_t >( corner ) ) - middle };
+            extent = std::max( extent, std::sqrt( path.DotProd( path ) ) );
+        }
+        if( extent < 9 )
+            item.fill = shade( middle, normal );
+        else {
+            item.shaded = true;
+            double brightest{ -1 }, darkest{ 1e9 };
+            for( size_t i{ 0 }; i < face.corners.size(); i++ ) {
+                const auto & corner{ world.at( static_cast< size_t >( face.corners.at( i ) ) ) };
+                const auto domed{ normal + ( corner - middle ) * ( 0.38 / extent ) };
+                const auto color{ shade( corner, domed * ( 1 / std::sqrt( domed.DotProd( domed ) ) ) ) };
+                const auto brightness{ color.r + color.g + color.b };
+                if( brightness > brightest ) {
+                    brightest = brightness;
+                    item.fill = color;
+                    item.fillFrom = item.polygon.at( i );
+                }
+                if( brightness < darkest ) {
+                    darkest = brightness;
+                    item.fillEnd = color;
+                    item.fillTo = item.polygon.at( i );
+                }
+            }
+        }
         item.edge = face.edge;
         item.edgeWidth = face.edgeWidth;
         m_items.emplace_back( std::move( item ) );
@@ -284,7 +394,10 @@ void Scene3D::Draw( const NanoVGRenderer::Frame & _frame )
                 _item.custom();
                 return;
             }
-            _frame.FillPolygon( _item.polygon, _item.fill );
+            if( _item.shaded )
+                _frame.FillPolygon( _item.polygon, _item.fillFrom, _item.fill, _item.fillTo, _item.fillEnd );
+            else
+                _frame.FillPolygon( _item.polygon, _item.fill );
             if( _item.edge.a > 0 )
                 _frame.StrokePolygon( _item.polygon, _item.edge, _item.edgeWidth );
         } };

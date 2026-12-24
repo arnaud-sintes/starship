@@ -1,6 +1,6 @@
 #pragma once
 
-#include "NanoVGRenderer.h"
+#include "SpriteBatch.h"
 
 
 // --------------
@@ -10,7 +10,15 @@ public:
     StarField( const Dimension_ui & _dimension );
 
 public:
-    void Draw( const NanoVGRenderer::Frame & _frame, const Vector & _speed );
+    struct Sky
+    {
+        Vector center;      // of the picture
+        double scale{ 1 };  // of the sky on it
+        double light{ 1 };  // brighter when the speed stretches it
+        Vector hidden;      // a disc without stars: a planet stands there
+        double hiddenRadius{ 0 };
+    };
+    void Draw( SpriteBatch & _sprites, const Vector & _speed, const double _seconds, const Sky & _sky );
     void SetDensity( const double _density ) { m_targetDensity = _density; } // [ 0, 1 ], reached progressively
 
 private:

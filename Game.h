@@ -1,7 +1,9 @@
 #pragma once
 
 #include "World.h"
+#include "Effects.h"
 #include "SceneRenderer.h"
+#include "Staging.h"
 #include "Hud.h"
 #include "AudioDirector.h"
 #include "View.h"
@@ -13,7 +15,7 @@
 
 // --------------
 // Composition root: decodes player input, drives the prologue/stage/game-over flow,
-// then updates the simulation and hands it to the renderers.
+// then updates the simulation and hands it to the renderers, through the camera of the Staging.
 class Game
 {
 public:
@@ -33,10 +35,19 @@ public:
 
 public:
     void Tick(); // one fixed-rate simulation step, called 0..N times per rendered frame
-    void Draw( const NanoVGRenderer::Frame & _frame );
+    double Pace( const double _seconds ); // once per frame, _seconds of real time after the previous one: moves the camera, returns how fast the simulation must go (1, less in slow motion)
+    void Draw( Graphics & _graphics, const SceneRenderer::Moment & _moment );
 
 private:
+    void _DrawScene( Graphics & _graphics, const SceneRenderer::Moment & _moment ); // lit and developed, see SceneRenderer
+    void _DrawHangar( Graphics & _graphics ); // behind the ship upgrade cards: the ship itself, large, growing with what is bought
+    void _DrawOverlay( const NanoVGRenderer::Frame & _frame ); // the HUD, the texts, the cursor: sharp, on top of the developed picture
+    void _Simulate( const PlayerInput & _input ); // one tick of the world, and of what it leaves in the eye
     void _Restart();
+    void _Depart( const bool _fromHangar ); // the jump to the current mission
+    void _EndShow(); // of the jump or of the entrance of a boss: back to the fight
+    void _DrawJump( const NanoVGRenderer::Frame & _frame );
+    void _DrawBossName( const NanoVGRenderer::Frame & _frame );
     std::string _Click() const; // "CLICK", or the gamepad button doing it
     std::pair< Vector, Vector > _MenuRowRect( const int _index ) const; // the title screen menu: 0 = start new game, 1 = the tutorial checkbox
     bool _DetectTutorial();
@@ -60,8 +71,13 @@ private:
     const int m_frameRate;
     AudioDirector m_audio;
     std::unique_ptr< World > m_world; // rebuilt on retry
+    Effects m_effects;
     SceneRenderer m_scene;
     Hud m_hud;
+    Staging m_staging;
+    int m_place{ -1 }; // progress of the mission the ship has jumped to; a retry stays there
+    std::array< bool, 2 > m_bossIntroduced{}; // the foreman, the warden: their entrance is shown once
+    AudioDirector::Loop m_jumpSound;
 
     enum class eStep
     {
@@ -72,6 +88,8 @@ private:
         epilogue,   // full-screen ending once every mission is cleared, then free play
         tutorial, // world frozen behind an explanation panel
         upgrade,  // world frozen behind the ship upgrade cards, until the skill points are spent
+        jump,     // world frozen while the ship jumps to the next mission; a click skips it
+        bossEntrance, // world frozen while the camera introduces the boss; a click skips it
         gameOver,
     };
     eStep m_step{ eStep::splash };
